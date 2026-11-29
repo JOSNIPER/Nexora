@@ -6,8 +6,13 @@ import { blocksToMarkdown } from '../src/features/ai/export.js';
 import { generateSelector, isSafeSelector } from '../src/features/hider/hider.js';
 import { nextRate, toggleRate, clampRate, shouldIgnoreKeyEvent } from '../src/features/video/speed.js';
 import { classifyResource, dedupeResources } from '../src/features/media/sniffer.js';
-import { shouldSkipNode, needsTranslation, skeletonKey, stripTokenLiterals, dropStrayTokens } from '../src/features/translate/translate.js';
-import { parseBatchResponse, buildBatchUserMsg, stripLeak, callWithFailover, orderedProviders } from '../src/features/translate/providers.js';
+import { shouldSkipNode, needsTranslation, skeletonKey, stripTokenLiterals, dropStrayTokens, ensureFinalPunctuation, detectUnitLang, unitTargetFor, effectiveEngine } from '../src/features/translate/translate.js';
+import { parseBatchResponse, parseBatchFull, buildBatchUserMsg, stripLeak, callWithFailover, orderedProviders, languageName } from '../src/features/translate/providers.js';
+import { toTraditional, toSimplified, convertScript, S2T_SIZE } from '../src/features/translate/zhconvert.js';
+import { parseGtxResponse, googleTranslateUnit } from '../src/features/translate/google.js';
+import { buildNote, renderTemplate, noteName, buildFrontmatter } from '../src/features/ai/obsidian.js';
+import { pickBestMp4, qualityScore } from '../src/features/video/videodl.js';
+import { buildSummaryPrompt } from '../src/features/ai/ai.js';
 import { parsePlaylist } from '../src/features/media/hls.js';
 import { DEFAULT_SETTINGS, mergeSettings, migrateSettings } from '../src/core/settings.js';
 
@@ -169,6 +174,126 @@ test('hls: playlist parsing (master / fmp4 / ts / encrypted / live)', () => {
   const live = parsePlaylist('#EXTM3U\n#EXTINF:4,\na.ts\n', 'https://cdn.example.com/v/list.m3u8');
   assert.equal(live.hasEndList, false);
   assert.throws(() => parsePlaylist('not a playlist', 'https://x/'), /M3U8/);
+});
+
+test('translate: dropped final punctuation is restored (user-reported)', () => {
+  // The reported case: source ends with a period, model drops it.
+  assert.equal(ensureFinalPunctuation('The records raise a serious question.', '这些记录提出了一个严肃的问题', 'zh-CN'), '这些记录提出了一个严肃的问题。');
+  // Already punctuated -> untouched.
+  assert.equal(ensureFinalPunctuation('The records raise a serious question.', '这些记录提出了一个严肃的问题。', 'zh-CN'), '这些记录提出了一个严肃的问题。');
+  assert.equal(ensureFinalPunctuation('Is this real?', '这是真的吗', 'zh-CN'), '这是真的吗？');
+  assert.equal(ensureFinalPunctuation('Watch out!', '小心', 'zh-CN'), '小心！');
+  // Closing quote after the mark still counts as punctuated.
+  assert.equal(ensureFinalPunctuation('He said "stop."', '他说"停。"', 'zh-CN'), '他说"停。"');
+  // Source without sentence-final punctuation -> translation left alone.
+  assert.equal(ensureFinalPunctuation('Post your reply', '发表你的回复', 'zh-CN'), '发表你的回复');
+  assert.equal(ensureFinalPunctuation('Breaking news:', '突发新闻', 'zh-CN'), '突发新闻');
+  // Into English: CJK marks become Latin marks.
+  assert.equal(ensureFinalPunctuation('这条帖子需要翻译。', 'This post needs translating', 'en'), 'This post needs translating.');
+  assert.equal(ensureFinalPunctuation('真的吗？', 'Really', 'en'), 'Really?');
+  // Ellipsis.
+  assert.equal(ensureFinalPunctuation('And then…', '然后', 'zh-CN'), '然后……');
+  // End-to-end with the batch parser, exactly as runBatch composes them:
+  const parsed = parseBatchResponse('@@0 OK\n这些记录提出了一个严肃的问题\n@@1 OK\n第二段也没有句号', [0, 1]);
+  assert.equal(ensureFinalPunctuation('The records raise a serious question.', parsed.get(0), 'zh-CN'), '这些记录提出了一个严肃的问题。');
+  assert.equal(ensureFinalPunctuation('Second one ends here.', parsed.get(1), 'zh-CN'), '第二段也没有句号。');
+});
+
+test('ai: summary prompt pins the output language to the translate target', () => {
+  assert.equal(languageName('zh-CN'), 'Simplified Chinese');
+  assert.equal(languageName('en'), 'English');
+  assert.match(buildSummaryPrompt('body text', true, 'English'), /Write the whole summary in English/);
+  assert.match(buildSummaryPrompt('body text', true), /Write the whole summary in Simplified Chinese/);
+});
+
+test('manifest: panel is a right side panel, not a popup', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const m = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
+  assert.equal(m.side_panel.default_path, 'src/ui/popup.html');
+  assert.ok(m.permissions.includes('sidePanel'));
+  assert.equal(m.action.default_popup, undefined);
+});
+
+test('translate: per-unit direction decisions (flip-style switches)', () => {
+  assert.equal(detectUnitLang('Hello world this is a post', ''), 'en');
+  assert.equal(detectUnitLang('这是一条中文帖子', ''), 'zh');
+  assert.equal(detectUnitLang('これはテストです', ''), 'ja');
+  const cfg = { targetLang: 'zh-CN', directions: { toTarget: true, fromTarget: false } };
+  assert.deepEqual(unitTargetFor('Hello world this is a post', '', cfg), { code: 'zh-CN', name: 'Simplified Chinese' });
+  assert.equal(unitTargetFor('这是一条中文帖子', '', cfg), null); // already Chinese, reverse off
+  assert.deepEqual(unitTargetFor('这是一条中文帖子', '', { ...cfg, directions: { toTarget: true, fromTarget: true } }), { code: 'en', name: 'English' });
+  assert.equal(unitTargetFor('Hello world this is a post', '', { ...cfg, directions: { toTarget: false, fromTarget: false } }), null);
+  // Japanese is foreign content for a Chinese target now (script detection separates it).
+  assert.deepEqual(unitTargetFor('これはテストです', '', cfg), { code: 'zh-CN', name: 'Simplified Chinese' });
+});
+
+test('translate: abuse verdicts parse from BLOCK headers', () => {
+  const full = parseBatchFull('@@0 OK\n正常内容\n@@1 BLOCK\n谩骂内容', [0, 1]);
+  assert.equal(full.get(0).abusive, false);
+  assert.equal(full.get(0).text, '正常内容');
+  assert.equal(full.get(1).abusive, true);
+  assert.equal(full.get(1).text, '谩骂内容');
+  const msg = buildBatchUserMsg([{ id: 1, text: 'x', langName: 'English' }], { block: true });
+  assert.match(msg, /unless unit 1 is a personal attack/);
+});
+
+test('zhconvert: simplified <-> traditional common pairs', () => {
+  assert.ok(S2T_SIZE > 400);
+  assert.equal(toTraditional('这是中国的一个测试'), '這是中國的一個測試');
+  assert.equal(toSimplified('這是中國的一個測試'), '这是中国的一个测试');
+  assert.equal(convertScript('学习汉语', 'trad'), '學習漢語');
+  assert.equal(convertScript('學習漢語', 'simp'), '学习汉语');
+  assert.equal(convertScript('学习汉语', 'off'), '学习汉语');
+});
+
+test('google engine: gtx response parsing and token-safe unit translation', async () => {
+  assert.equal(parseGtxResponse([[['你好', 'Hello', null, null, 1], ['世界', 'world', null, null, 1]], null, 'en']), '你好世界');
+  const fetchImpl = async (url) => {
+    const q = new URL(url).searchParams.get('q');
+    return { ok: true, status: 200, json: async () => [[[q.trim() === 'Hello' ? '你好 ' : '链接', q]]] };
+  };
+  const out = await googleTranslateUnit('Hello [[L0]]', 'zh-CN', fetchImpl, new Map());
+  assert.equal(out, '你好 [[L0]]');
+  assert.equal(effectiveEngine({ translate: { engine: 'google' } }), 'google');
+  assert.equal(effectiveEngine({ translate: {} }), 'google'); // no providers -> keyless default
+  assert.equal(effectiveEngine({ translate: { providers: [{ id: 'a', baseURL: 'https://x/v1', apiKey: 'k', model: 'm' }] } }), 'ai');
+});
+
+test('obsidian: note building with frontmatter and templates', () => {
+  const fm = buildFrontmatter({ title: 'T "quoted"', source: 'https://x.com/a', created: '2026-11-29', tags: ['clippings'] });
+  assert.match(fm, /title: "T \\"quoted\\""/);
+  assert.match(fm, /tags:\n  - "clippings"/);
+  assert.equal(renderTemplate('{{title}} @ {{date}} {{missing}}', { title: 'Hi', date: '2026-11-29' }), 'Hi @ 2026-11-29 ');
+  const note = buildNote({
+    kind: 'page', article: { title: 'Page', markdown: 'Body text' },
+    meta: { url: 'https://x.com/a', title: 'Page' }, settings: {}, now: new Date('2026-11-29T00:00:00Z'),
+  });
+  assert.match(note.content, /^---\ntitle: "Page"/);
+  assert.match(note.content, /Body text\n$/);
+  const sel = buildNote({
+    kind: 'selection', selectionText: 'chosen words',
+    meta: { url: 'https://x.com/a', title: 'Page' }, settings: { obsidian: { template: 'Quote: {{selection}} ({{url}})' } },
+  });
+  assert.match(sel.content, /Quote: chosen words \(https:\/\/x\.com\/a\)/);
+  assert.equal(noteName('{{title}}', { title: 'A/B: C' }, (s) => s.replace(/[\\/:*?"<>|]+/g, ' ')), 'A B  C');
+});
+
+test('videodl: best MP4 (highest quality, with audio) selection', () => {
+  assert.equal(qualityScore('https://cdn/v_720p.mp4'), 720);
+  assert.equal(qualityScore('https://cdn/v-1080.mp4'), 1080);
+  assert.equal(qualityScore('https://cdn/v.mp4'), 0);
+  const res = [
+    { url: 'https://cdn/v_360p.mp4', format: 'mp4' },
+    { url: 'https://cdn/v_1080p.mp4', format: 'mp4' },
+    { url: 'https://cdn/list.m3u8', format: 'm3u8' },
+  ];
+  // Direct playback: the playing file wins unless a clearly better MP4 exists.
+  assert.deepEqual(pickBestMp4(res, 'https://cdn/v_360p.mp4'), { type: 'file', url: 'https://cdn/v_1080p.mp4' });
+  assert.deepEqual(pickBestMp4(res, 'https://cdn/v_1080p.mp4'), { type: 'file', url: 'https://cdn/v_1080p.mp4' });
+  // MSE/blob playback: HLS first (variants carry audio), else best MP4.
+  assert.deepEqual(pickBestMp4(res, 'blob:https://x/1'), { type: 'hls', url: 'https://cdn/list.m3u8' });
+  assert.deepEqual(pickBestMp4([res[0], res[1]], 'blob:https://x/1'), { type: 'file', url: 'https://cdn/v_1080p.mp4' });
+  assert.equal(pickBestMp4([], ''), null);
 });
 
 test('settings: defaults and deep merge', () => {

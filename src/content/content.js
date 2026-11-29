@@ -26,6 +26,9 @@
     var settings = settingsRes && settingsRes.ok ? settingsRes.data : {};
     var tt = await load('src/features/translate/translate.js');
     var host = location.hostname;
+    if ((((settings.translate || {}).skipSites) || []).indexOf(host) >= 0) {
+      throw new Error('这个站在你的「不翻译名单」里，先在面板的翻译服务里把它移出来');
+    }
     var sites = ((settings.translate || {}).autoSites || []).slice();
     if (tt.isAutoActive()) {
       var offRes = tt.stopAutoTranslate();
@@ -58,8 +61,10 @@
         api.features.translateModule = m;
         // Per-site auto translation: this hostname was switched on before,
         // so start right away — new content keeps translating on its own.
+        // Sites on the never-translate list never start.
         var autoSites = (settings.translate && settings.translate.autoSites) || [];
-        if (autoSites.indexOf(location.hostname) >= 0) {
+        var skipSites = (settings.translate && settings.translate.skipSites) || [];
+        if (autoSites.indexOf(location.hostname) >= 0 && skipSites.indexOf(location.hostname) < 0) {
           m.startAutoTranslate(settings).catch(function (e) {
             console.warn('[Nexora] auto translate start failed', e);
           });
@@ -78,6 +83,13 @@
             toggleSiteAuto().catch(function (err) { console.warn('[Nexora] shortcut toggle failed', err); });
           } catch (err) { /* isolated */ }
         });
+        // Remember the last right-clicked editable field: the context
+        // menu's "translate this input" acts on it.
+        document.addEventListener('contextmenu', function (e) {
+          var t = e.target;
+          var ed = t && t.closest ? t.closest('textarea, input, [contenteditable="true"], [contenteditable=""]') : null;
+          api.lastEditable = ed || null;
+        }, true);
       } catch (e) { console.warn('[Nexora] translate init failed', e); }
     }
     if (enabled('aiSummary')) {
@@ -114,6 +126,17 @@
           send('nexora/media/report', { resources: all }).catch(function () {});
         });
         api.features.media = sn;
+        // The download button lives on each video's own control bar.
+        var vd = await load('src/features/video/videodl.js');
+        var hl2 = await load('src/features/media/hls.js');
+        vd.initVideoDownloadButtons({
+          collect: function () {
+            var acc = api.features.media && api.features.media.list ? api.features.media.list() : [];
+            return sn.dedupeResources([].concat(acc, sn.collectMedia(document)));
+          },
+          downloadFile: function (url) { return send('nexora/media/download', { url: url }); },
+          downloadHls: function (url) { return hl2.startMp4Download(url); },
+        });
       } catch (e) { console.warn('[Nexora] mediaSniffer init failed', e); }
     }
     // Dynamic content: re-apply hider rules as the page mutates.
@@ -153,19 +176,65 @@
             var a = await load('src/features/ai/ai.js');
             return { ok: true, data: await a.summarizeCurrentPage(settings) };
           }
-          case 'clip-md': {
-            var ex = await load('src/features/ai/extractor.js');
-            var exp = await load('src/features/ai/export.js');
-            var article = ex.extractFromDocument(document, location.href);
-            // The clip file is named after the page: the tab's own title
-            // wins over whatever heading the extractor picked.
-            if (document.title) article.title = document.title;
-            return { ok: true, data: exp.exportAsMarkdown(article) };
+          case 'clip-obsidian': {
+            var cp = await load('src/features/ai/clipper.js');
+            var aiMod = await load('src/features/ai/ai.js');
+            var clipRes = await cp.clipToObsidian(settings, message.kind || 'auto', document, {
+              getSummary: function () { return aiMod.summarizeCurrentPage(settings).then(function (r) { return r.summary; }); },
+            });
+            return { ok: true, data: clipRes };
+          }
+          case 'highlight-mode': {
+            var cp2 = await load('src/features/ai/clipper.js');
+            return { ok: true, data: cp2.setHighlightMode(message.on, document) };
+          }
+          case 'clip-state': {
+            var cp3 = await load('src/features/ai/clipper.js');
+            return { ok: true, data: cp3.clipState(document) };
+          }
+          case 'translate-input': {
+            var el = api.lastEditable;
+            if (!el || !document.contains(el)) throw new Error('没找到输入框：先在输入框里点一下再用右键菜单');
+            var isArea = 'value' in el;
+            var raw = isArea ? String(el.value || '') : String(el.innerText || el.textContent || '');
+            if (!raw.trim()) throw new Error('输入框是空的');
+            var pv = await load('src/features/translate/providers.js');
+            var ttCfg = settings.translate || {};
+            var tgtCode = ttCfg.targetLang || 'zh-CN';
+            var outCode;
+            if (ttCfg.replyLang === 'en') outCode = 'en';
+            else if (ttCfg.replyLang === 'target') outCode = tgtCode;
+            else {
+              // Follow the other side: text in the target language goes
+              // to the secondary language, anything else to the target.
+              var ttm = await load('src/features/translate/translate.js');
+              var fam = ttm.detectUnitLang(raw, '');
+              var tgtFam = tgtCode === 'en' ? 'en' : 'zh';
+              outCode = fam === tgtFam ? (tgtCode === 'en' ? 'zh-CN' : 'en') : tgtCode;
+            }
+            var outName = pv.languageName(outCode);
+            var eng = await load('src/features/translate/translate.js');
+            var translatedInput;
+            if (eng.effectiveEngine(settings) === 'google') {
+              var gg = await load('src/features/translate/google.js');
+              translatedInput = await gg.googleTranslateText(raw, outCode);
+            } else {
+              var call = await pv.callWithFailover(settings, [
+                { role: 'system', content: 'You are a translation engine. Translate the user text into ' + outName + '. Output only the translation.' },
+                { role: 'user', content: raw },
+              ]);
+              translatedInput = call.text;
+            }
+            if (isArea) { el.value = translatedInput; } else { el.textContent = translatedInput; }
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            return { ok: true, data: { translated: true, chars: translatedInput.length, lang: outName } };
           }
           case 'translate-state': {
             var ts = await load('src/features/translate/translate.js');
             var listed = (((settings.translate || {}).autoSites || []).indexOf(location.hostname) >= 0);
-            return { ok: true, data: { on: Boolean(ts.isAutoActive() || listed), site: location.hostname } };
+            var skipped = (((settings.translate || {}).skipSites || []).indexOf(location.hostname) >= 0);
+            var st = ts.getTranslateStats ? ts.getTranslateStats() : { blocked: 0 };
+            return { ok: true, data: { on: Boolean(ts.isAutoActive() || listed), site: location.hostname, skipped: skipped, blocked: st.blocked || 0 } };
           }
           case 'snapshot': {
             var s = await load('src/features/video/snapshot.js');

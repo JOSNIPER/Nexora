@@ -16,6 +16,17 @@
 // they get an inline muted suffix on the same line (tier 2).
 
 import { usableProviders, translateBatchWithFailover } from './providers.js';
+import { convertScript } from './zhconvert.js';
+import { googleTranslateUnit } from './google.js';
+
+/** Which engine runs: 'google' (keyless MT, the reliable default) or 'ai' (the user's LLM providers). */
+export function effectiveEngine(settings) {
+  const cfg = (settings && settings.translate) || {};
+  if (cfg.engine === 'google' || cfg.engine === 'ai') return cfg.engine;
+  return usableProviders(settings).length ? 'ai' : 'google';
+}
+
+const pieceCache = new Map(); // google engine: identical text pieces repeat across a page
 
 export const SKIP_TAGS = new Set(['CODE', 'PRE', 'SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'INPUT']);
 const BLOCK_SELECTOR = [
@@ -27,7 +38,7 @@ const BATCH_CHARS = 2500;
 const BATCH_UNITS = 10;
 const LANG_NAMES = { 'zh-CN': 'Simplified Chinese', zh: 'Simplified Chinese', en: 'English', ja: 'Japanese', ko: 'Korean' };
 
-const pageState = { active: false };
+const pageState = { active: false, blocked: 0 };
 const cache = new Map();
 let processedEls = new WeakSet(); // elements that already carry a translation
 
@@ -83,6 +94,45 @@ export function needsTranslation(text, targetLang = 'zh-CN', langAttr = '') {
   return s.words >= 2 || s.han >= 2;
 }
 
+const LANG_FAMILY = { 'zh-CN': 'zh', zh: 'zh', en: 'en', ja: 'ja', ko: 'ko' };
+
+/** Which language family a unit is written in: 'zh' | 'ja' | 'ko' | 'en' | '' (unknown/too short). */
+export function detectUnitLang(text, langAttr = '') {
+  const lang = String(langAttr || '').toLowerCase();
+  if (lang.startsWith('zh')) return 'zh';
+  if (lang.startsWith('ja')) return 'ja';
+  if (lang.startsWith('ko')) return 'ko';
+  if (lang.startsWith('en')) return 'en';
+  const s = scriptStats(text);
+  if (s.kana >= 2 && s.kana >= s.han * 0.15) return 'ja';
+  if (s.hangul >= 2 && s.han < 2) return 'ko';
+  if (s.han >= 2 && s.han >= s.words) return 'zh';
+  if (s.words >= 2) return 'en';
+  if (s.han >= 2) return 'zh';
+  return '';
+}
+
+/**
+ * Per-unit direction decision (flip-for-x's two direction switches,
+ * generalized): foreign units go to the target language when
+ * directions.toTarget is on; units already in the target language go to
+ * the secondary language (English, or Chinese when the target is
+ * English) when directions.fromTarget is on. Returns { code, name } or
+ * null when the unit should be left alone.
+ */
+export function unitTargetFor(text, langAttr, cfg = {}) {
+  const targetCode = cfg.targetLang || 'zh-CN';
+  const targetFam = LANG_FAMILY[targetCode] || 'zh';
+  const lang = detectUnitLang(text, langAttr);
+  if (!lang) return null;
+  const dirs = cfg.directions || {};
+  const secondaryCode = targetCode === 'en' ? 'zh-CN' : 'en';
+  if (lang === targetFam) {
+    return dirs.fromTarget ? { code: secondaryCode, name: LANG_NAMES[secondaryCode] || secondaryCode } : null;
+  }
+  return dirs.toTarget !== false ? { code: targetCode, name: LANG_NAMES[targetCode] || targetCode } : null;
+}
+
 /** Cache key: the text skeleton, insensitive to links/mentions/whitespace. */
 export function skeletonKey(text) {
   return String(text || '')
@@ -94,10 +144,36 @@ export function skeletonKey(text) {
 
 // ---------- DOM: unit extraction ----------
 
+/**
+ * Screen-reader-only / invisible elements: display:none, visibility:
+ * hidden, or the classic 1px clip pattern (X hides accessible label
+ * duplicates this way). Their text mirrors visible content, so any
+ * translation pipeline that reads textContent will sweep it in and
+ * produce doubled, scrambled strings — it must never be collected,
+ * extracted, or rendered.
+ */
+export function isVisuallyHidden(el) {
+  try {
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') return true;
+    if (cs.position === 'absolute'
+      && (String(cs.clip || '').replace(/\s/g, '').includes('rect(1px,1px,1px,1px)')
+        || String(cs.clipPath || '').replace(/\s/g, '').includes('inset(50%)'))) return true;
+  } catch { /* ignore */ }
+  return false;
+}
+
 function isExcluded(el) {
   if (!el || !el.tagName) return true;
   if (SKIP_TAGS.has(el.tagName)) return true;
-  if (el.closest('[data-nexora-tr], [data-nexora-inline], [contenteditable="true"], script, style, noscript')) return true;
+  if (isVisuallyHidden(el)) return true;
+  if (el.closest('[data-nexora-tr], [data-nexora-inline], [data-nexora-repl], [contenteditable="true"], script, style, noscript')) return true;
+  // Accessibility-only subtrees mirror the visible text for screen
+  // readers; translating them duplicates content (and their clones can
+  // lose the styling that keeps them invisible).
+  if (el.closest('[aria-hidden="true"], [hidden]')) return true;
+  const cls = typeof el.className === 'string' ? el.className : '';
+  if (/\b(sr-only|visually-?hidden|a11y-hidden|screen-reader)\b/i.test(cls)) return true;
   return false;
 }
 
@@ -119,13 +195,21 @@ function hasBlockChild(el) {
 export function collectUnits(doc = document) {
   const units = [];
   const seen = new Set();
+  // No nesting, ever: a unit inside a unit (or wrapping one) means the
+  // same text gets translated and rendered twice — the scrambled,
+  // doubled output users saw on X's sidebar cards. Smallest unit wins.
+  const nested = (el) => {
+    for (let p = el.parentElement; p; p = p.parentElement) if (seen.has(p)) return true;
+    for (const s of seen) if (s !== el && el.contains(s)) return true;
+    return false;
+  };
   const push = (el, tier) => {
-    if (seen.has(el) || isExcluded(el)) return;
+    if (seen.has(el) || isExcluded(el) || nested(el)) return;
     seen.add(el);
     units.push({ el, tier });
   };
   doc.querySelectorAll(BLOCK_SELECTOR).forEach((el) => {
-    if (el.closest('a, button')) return;
+    if (el.closest('a, button, [role="button"], [role="link"]')) return;
     if (el.querySelector(BLOCK_SELECTOR)) return; // outer element wins
     push(el, 'block');
   });
@@ -139,7 +223,9 @@ export function collectUnits(doc = document) {
     if (text.length < 2 || text.length > 500) return;
     // must own at least one direct text node (not just wrap other elements)
     if (![...el.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim())) return;
-    if (el.closest('a, button')) { push(el, 'inline'); return; }
+    // Interactive containers (X uses div[role=button] everywhere) get
+    // the inline tier: their text is replaced, never cloned below.
+    if (el.closest('a, button, [role="button"], [role="link"]')) { push(el, 'inline'); return; }
     push(el, 'block');
   });
   return units;
@@ -154,7 +240,9 @@ export function extractUnit(el) {
       if (c.nodeType === 3) s += c.nodeValue;
       else if (c.nodeType === 1) {
         if (c.hasAttribute && (c.hasAttribute('data-nexora-tr') || c.hasAttribute('data-nexora-inline'))) continue;
-        if (c.tagName === 'A') { s += `[[L${links.length}]]`; links.push(c); }
+        if (c.getAttribute && c.getAttribute('aria-hidden') === 'true') continue; // screen-reader mirror text
+        if (isVisuallyHidden(c)) continue; // display:none / 1px-clipped accessible duplicates
+        if (c.tagName === 'A' || c.tagName === 'CODE') { s += `[[L${links.length}]]`; links.push(c); }
         else if (c.tagName === 'IMG') s += c.alt || '';
         else if (c.tagName === 'BR') s += '\n';
         else walk(c);
@@ -187,6 +275,32 @@ function fillWithTokens(container, translated, links) {
   links.forEach((a, i) => { if (!used.has(i)) container.append(' ', a.cloneNode(true)); });
 }
 
+const SENTENCE_END = new Set(['.', '!', '?', '。', '！', '？', '…']);
+const TRAILING_CLOSERS = /[\s」』"'“”‘’）)】》>]+$/u;
+
+function finalPunctOf(s) {
+  const t = String(s || '').replace(TRAILING_CLOSERS, '');
+  const ch = t.slice(-1);
+  return SENTENCE_END.has(ch) ? ch : '';
+}
+
+/**
+ * Models routinely drop a unit's final punctuation in batch mode (the
+ * source ends with a period, the translation just stops). Restore it
+ * deterministically: when the source ends a sentence and the translation
+ * doesn't, append the target language's matching mark.
+ */
+export function ensureFinalPunctuation(source, translated, targetLang = 'zh-CN') {
+  const srcP = finalPunctOf(source);
+  if (!srcP) return translated;
+  if (finalPunctOf(translated)) return translated;
+  const latinStyle = targetLang === 'en' || targetLang === 'ko';
+  const map = latinStyle
+    ? { '。': '.', '！': '!', '？': '?', '…': '...' }
+    : { '.': '。', '!': '！', '?': '？', '…': '……' };
+  return String(translated).replace(/\s+$/, '') + (map[srcP] || srcP);
+}
+
 /** Remove any literal [[L<n>]] tokens from a string (pure, unit-tested). */
 export function stripTokenLiterals(text) {
   return String(text || '').replace(/\[\[L\d+\]\]/g, '');
@@ -210,7 +324,7 @@ function scrubTokens(root) {
   } catch { /* isolated */ }
 }
 
-function renderBlockUnit(unit, translated, mode) {
+export function renderBlockUnit(unit, translated, mode) {
   const el = unit.el;
   processedEls.add(el);
   const out = document.createElement(el.tagName);
@@ -225,6 +339,13 @@ function renderBlockUnit(unit, translated, mode) {
   }
   fillWithTokens(out, translated, unit.links);
   scrubTokens(out);
+  // In a flex/grid row (X trend rows, card headers) the clone would
+  // become a sibling item and squeeze the original; span the full row.
+  try {
+    const pd = el.parentElement ? getComputedStyle(el.parentElement).display : '';
+    if (pd === 'flex' || pd === 'inline-flex') out.style.flex = '0 0 100%';
+    else if (pd === 'grid' || pd === 'inline-grid') out.style.gridColumn = '1 / -1';
+  } catch { /* ignore */ }
   el.after(out);
   if (mode === 'replace') {
     el.setAttribute('data-nexora-orig', '');
@@ -233,46 +354,98 @@ function renderBlockUnit(unit, translated, mode) {
   return out;
 }
 
-function renderInlineUnit(unit, translated) {
-  processedEls.add(unit.el);
-  const span = document.createElement('span');
-  span.setAttribute('data-nexora-inline', '');
-  span.style.cssText = 'color:inherit;font-size:.9em';
+const inlineOriginals = new WeakMap(); // el -> innerHTML before an inline replacement
+
+/**
+ * Inline units (short strings in links/buttons/labels) REPLACE their
+ * text, in both display modes. The old append-a-suffix rendering is
+ * what produced "Show more 显示更多" — original and translation glued
+ * together on one line. Element children (icons, badges) are kept:
+ * only text nodes are rewritten, the translation lands in the first
+ * one. The original innerHTML is snapshotted for restorePage.
+ */
+export function renderInlineUnit(unit, translated) {
+  const el = unit.el;
+  processedEls.add(el);
+  if (!inlineOriginals.has(el)) inlineOriginals.set(el, el.innerHTML);
   const plain = stripTokenLiterals(String(translated).replace(/\[\[L\d+\]\]/g, (tok) => {
     const i = Number(tok.match(/\d+/)[0]);
     return unit.links[i] ? (unit.links[i].textContent || '') : '';
   }));
-  span.textContent = ` ${plain}`;
-  unit.el.appendChild(span);
-  return span;
+  const texts = [];
+  const walk = (n) => {
+    for (const c of n.childNodes) {
+      if (c.nodeType === 3) texts.push(c);
+      else if (c.nodeType === 1 && String(c.tagName).toLowerCase() !== 'svg') walk(c);
+    }
+  };
+  walk(el);
+  if (texts.length) {
+    texts[0].nodeValue = plain;
+    for (let i = 1; i < texts.length; i += 1) texts[i].nodeValue = '';
+  } else {
+    el.appendChild(document.createTextNode(plain));
+  }
+  el.setAttribute('data-nexora-repl', '');
+  return el;
 }
+
+function hideBlockUnit(unit) {
+  const el = unit.el;
+  processedEls.add(el);
+  el.setAttribute('data-nexora-blocked-orig', '');
+  el.style.display = 'none';
+  const ph = document.createElement('div');
+  ph.setAttribute('data-nexora-blocked', '');
+  ph.style.cssText = 'opacity:.55;font-size:.85em;padding:2px 0;cursor:pointer';
+  ph.textContent = '已按你的设置隐藏一条谩骂内容，点这里显示';
+  ph.addEventListener('click', () => {
+    el.style.removeProperty('display');
+    el.removeAttribute('data-nexora-blocked-orig');
+    ph.remove();
+  });
+  el.after(ph);
+  pageState.blocked += 1;
+}
+
+export function getTranslateStats() { return { blocked: pageState.blocked, active: pageState.active }; }
 
 export function restorePage(doc = (typeof document !== 'undefined' ? document : null)) {
   if (!doc) return { restored: 0 };
   let n = 0;
-  doc.querySelectorAll('[data-nexora-tr], [data-nexora-inline]').forEach((el) => { el.remove(); n += 1; });
+  doc.querySelectorAll('[data-nexora-tr], span[data-nexora-inline]').forEach((el) => { el.remove(); n += 1; });
+  doc.querySelectorAll('[data-nexora-repl]').forEach((el) => {
+    const orig = inlineOriginals.get(el);
+    if (orig !== undefined) { el.innerHTML = orig; n += 1; }
+    el.removeAttribute('data-nexora-repl');
+  });
   doc.querySelectorAll('[data-nexora-orig]').forEach((el) => {
     el.style.removeProperty('display');
     el.removeAttribute('data-nexora-orig');
   });
+  doc.querySelectorAll('[data-nexora-blocked]').forEach((el) => { el.remove(); n += 1; });
+  doc.querySelectorAll('[data-nexora-blocked-orig]').forEach((el) => {
+    el.style.removeProperty('display');
+    el.removeAttribute('data-nexora-blocked-orig');
+  });
   processedEls = new WeakSet();
   pageState.active = false;
+  pageState.blocked = 0;
   return { restored: n };
 }
 
 // ---------- main flow ----------
 
 export async function translatePage(settings, doc = (typeof document !== 'undefined' ? document : null), opts = {}) {
-  if (!usableProviders(settings).length) {
-    throw new Error('还没配翻译服务：先去设置页填接口地址、模型和 API Key。');
+  const engine = effectiveEngine(settings);
+  if (engine === 'ai' && !usableProviders(settings).length) {
+    throw new Error('还没配 AI 翻译服务：先去设置页添加，或者在面板的「翻译服务」里切到 Google 免费引擎。');
   }
   if (!doc) throw new Error('translatePage requires a browser document');
   const incremental = Boolean(opts && opts.incremental);
   if (!incremental && pageState.active) restorePage(doc); // never stack translations
   const cfg = settings.translate || {};
   const mode = cfg.mode || 'bilingual';
-  const targetLang = cfg.targetLang || 'zh-CN';
-  const langName = LANG_NAMES[targetLang] || targetLang;
 
   const rawUnits = collectUnits(doc);
   const work = [];
@@ -283,8 +456,9 @@ export async function translatePage(settings, doc = (typeof document !== 'undefi
     const text = dropStrayTokens(extracted.text, links.length);
     if (!text || text.length < 2) continue;
     const langAttr = (u.el.getAttribute('lang') || (u.el.closest('[lang]') || {}).lang || '');
-    if (!needsTranslation(text, targetLang, langAttr)) continue;
-    work.push({ ...u, text, links, key: `${targetLang}\u0001${skeletonKey(text)}` });
+    const tgt = unitTargetFor(text, langAttr, cfg);
+    if (!tgt) continue;
+    work.push({ ...u, text, links, langName: tgt.name, targetCode: tgt.code, key: `${tgt.name}\u0001${skeletonKey(text)}` });
     if (work.length >= MAX_UNITS) break;
   }
   const total = work.length;
@@ -301,40 +475,66 @@ export async function translatePage(settings, doc = (typeof document !== 'undefi
     } else pending.push(u);
   }
 
-  // Batch pending units into @@-protocol requests.
-  const batches = [];
-  let cur = [];
-  let len = 0;
-  for (const u of pending) {
-    if (cur.length && (len + u.text.length > BATCH_CHARS || cur.length >= BATCH_UNITS)) { batches.push(cur); cur = []; len = 0; }
-    cur.push(u); len += u.text.length;
-  }
-  if (cur.length) batches.push(cur);
-
-  let seq = 0;
-  async function runBatch(batch) {
-    const items = batch.map((u) => ({ id: seq++, unit: u }));
-    const byId = new Map(items.map((x) => [x.id, x.unit]));
-    const results = await translateBatchWithFailover(settings, items.map((x) => ({ id: x.id, text: x.unit.text, langName })));
-    for (const [id, translated] of results) {
-      const u = byId.get(id);
-      if (!u || !translated) continue;
-      cache.set(u.key, translated);
-      if (cache.size > 2000) cache.delete(cache.keys().next().value);
-      try {
-        if (u.tier === 'inline') renderInlineUnit(u, translated); else renderBlockUnit(u, translated, mode);
-        done += 1;
-      } catch { /* element churn */ }
+  const blockOn = Boolean(cfg.blockAbusive) && engine === 'ai';
+  function applyResult(u, r) {
+    if (!r || !r.text) return;
+    if (blockOn && r.abusive) {
+      // Judged a personal attack: hide the original instead of showing
+      // a translation (block units only; inline UI strings are left).
+      if (u.tier === 'block') { try { hideBlockUnit(u); } catch { /* churn */ } }
+      return;
     }
+    let fixed = ensureFinalPunctuation(u.text, r.text, u.targetCode);
+    if (String(u.targetCode).startsWith('zh')) fixed = convertScript(fixed, cfg.chineseScript || 'off');
+    cache.set(u.key, fixed);
+    if (cache.size > 2000) cache.delete(cache.keys().next().value);
+    try {
+      if (u.tier === 'inline') renderInlineUnit(u, fixed); else renderBlockUnit(u, fixed, mode);
+      done += 1;
+    } catch { /* element churn */ }
   }
-  let bi = 0;
-  async function worker() {
-    while (bi < batches.length) { const b = batches[bi]; bi += 1; await runBatch(b); }
+
+  if (engine === 'google') {
+    // Keyless MT: one request per text piece, three at a time. No
+    // protocol to drift, so results land unit by unit.
+    let gi = 0;
+    async function gWorker() {
+      while (gi < pending.length) {
+        const u = pending[gi]; gi += 1;
+        try {
+          const text = await googleTranslateUnit(u.text, u.targetCode, undefined, pieceCache);
+          applyResult(u, { text, abusive: false });
+        } catch (e) { console.warn('[Nexora] google translate failed for a unit', e); }
+      }
+    }
+    await Promise.all([gWorker(), gWorker(), gWorker()]);
+  } else {
+    // AI providers: batch pending units into @@-protocol requests.
+    const batches = [];
+    let cur = [];
+    let len = 0;
+    for (const u of pending) {
+      if (cur.length && (len + u.text.length > BATCH_CHARS || cur.length >= BATCH_UNITS)) { batches.push(cur); cur = []; len = 0; }
+      cur.push(u); len += u.text.length;
+    }
+    if (cur.length) batches.push(cur);
+
+    let seq = 0;
+    async function runBatch(batch) {
+      const items = batch.map((u) => ({ id: seq++, unit: u }));
+      const byId = new Map(items.map((x) => [x.id, x.unit]));
+      const results = await translateBatchWithFailover(settings, items.map((x) => ({ id: x.id, text: x.unit.text, langName: x.unit.langName })), undefined, { block: blockOn });
+      for (const [id, r] of results) applyResult(byId.get(id), r);
+    }
+    let bi = 0;
+    async function worker() {
+      while (bi < batches.length) { const b = batches[bi]; bi += 1; await runBatch(b); }
+    }
+    await Promise.all([worker(), worker()]);
   }
-  await Promise.all([worker(), worker()]);
 
   if (done > 0) pageState.active = true;
-  return { translated: done, total, capped: rawUnits.length > total && total >= MAX_UNITS };
+  return { translated: done, total, engine, blocked: pageState.blocked, capped: rawUnits.length > total && total >= MAX_UNITS };
 }
 
 export async function togglePage(settings, doc = (typeof document !== 'undefined' ? document : null)) {

@@ -19,7 +19,6 @@ const setSettings = (patch) => send('nexora/settings/set', patch);
 const FEATURES = [
   { key: 'translate', label: '网页翻译', desc: '对照或覆盖显示译文，代码块和输入框不会被翻' },
   { key: 'aiSummary', label: 'AI 总结', desc: '把全文提出来，提炼要点和结论' },
-  { key: 'clip', label: '网页剪藏', desc: '把正文存成 Markdown 文件到本地，文件名就是页面标题' },
   { key: 'videoSpeed', label: '视频倍速', desc: '用快捷键调速，在输入框里打字时不触发' },
   { key: 'videoSnapshot', label: '视频截图', desc: '按视频原始分辨率存一帧，截不了会说明原因' },
   { key: 'hider', label: '元素隐藏', desc: '点哪藏哪，规则按网站分别保存' },
@@ -70,7 +69,22 @@ async function init() {
     document.getElementById('key-inc').value = String(s.videoSpeed.keys.increase || '').toUpperCase();
     document.getElementById('preset-rules').checked = Boolean(s.hider.presetRulesEnabled);
     document.getElementById('rules-view').textContent = JSON.stringify(s.hider.rulesByDomain || {}, null, 2);
+    const obs = s.obsidian || {};
+    document.getElementById('obs-vault').value = obs.vault || '';
+    document.getElementById('obs-folder').value = obs.folder || '';
+    document.getElementById('obs-name').value = obs.namePattern || '{{title}}';
+    document.getElementById('obs-template').value = obs.template || '';
+    currentObsMode = obs.mode || 'auto';
+    renderObsModeSeg();
   } catch (err) { setStatus(String(err.message || err), true); }
+}
+
+let currentObsMode = 'auto';
+function renderObsModeSeg() {
+  document.querySelectorAll('#obs-mode-seg button').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.mode === currentObsMode);
+    btn.onclick = () => { currentObsMode = btn.dataset.mode; renderObsModeSeg(); };
+  });
 }
 
 // ---- multi-provider list: order = priority, failover follows the order ----
@@ -248,6 +262,20 @@ document.getElementById('rules-clear').addEventListener('click', async () => {
     await setSettings({ hider: { rulesByDomain: {} } });
     document.getElementById('rules-view').textContent = '{}';
     setStatus('隐藏规则全清了，之前藏的东西刷新后会回来');
+  } catch (err) { setStatus(String(err.message || err), true); }
+});
+document.getElementById('obs-save').addEventListener('click', async () => {
+  try {
+    await setSettings({
+      obsidian: {
+        vault: document.getElementById('obs-vault').value.trim(),
+        folder: document.getElementById('obs-folder').value.trim(),
+        mode: currentObsMode,
+        namePattern: document.getElementById('obs-name').value.trim() || '{{title}}',
+        template: document.getElementById('obs-template').value,
+      },
+    });
+    setStatus('剪藏设置存好了');
   } catch (err) { setStatus(String(err.message || err), true); }
 });
 

@@ -49,6 +49,23 @@
 </section>
 
 <section class="card">
+  <h2>Obsidian 剪藏</h2>
+  <p class="hint">面板里点「存到 Obsidian」，整页、选中的文字或收集的高亮会变成一篇带属性的 Markdown 笔记。变量可用：{{title}} {{url}} {{date}} {{author}} {{published}} {{description}} {{content}} {{selection}} {{highlights}} {{summary}}（用到 summary 时会先跑一次全文总结）。</p>
+  <div class="fld"><label for="obs-vault">仓库名</label><input id="obs-vault" type="text" placeholder="留空用 Obsidian 当前仓库"></div>
+  <div class="fld"><label for="obs-folder">仓库内文件夹</label><input id="obs-folder" type="text" placeholder="如 Clippings，可留空"></div>
+  <div class="fld"><span class="fld-label">保存方式</span>
+    <span class="seg" id="obs-mode-seg" role="group" aria-label="Obsidian 保存方式">
+      <button type="button" data-mode="auto">自动</button>
+      <button type="button" data-mode="uri">打开 Obsidian</button>
+      <button type="button" data-mode="download">只下载 MD</button>
+    </span>
+  </div>
+  <div class="fld"><label for="obs-name">笔记名格式</label><input id="obs-name" type="text"></div>
+  <div class="fld"><label for="obs-template">笔记模板</label><textarea id="obs-template" rows="5" placeholder="留空用默认版式：属性区 + 正文"></textarea></div>
+  <div class="card-actions"><button id="obs-save" class="btn-primary" type="button">保存剪藏设置</button></div>
+</section>
+
+<section class="card">
   <h2>视频</h2>
   <div class="fld"><label for="key-dec">减速键</label><input id="key-dec" class="key" type="text" maxlength="1"></div>
   <div class="fld"><label for="key-toggle">恢复键</label><input id="key-toggle" class="key" type="text" maxlength="1"></div>
@@ -72,7 +89,8 @@
   <div class="row"><span class="row-text"><span class="row-title">API Key</span><span class="row-desc">只存在这台设备的浏览器存储里，不经过任何服务器</span></span></div>
   <div class="row"><span class="row-text"><span class="row-title">网页内容</span><span class="row-desc">只有你主动点翻译或总结时，正文才发给你的翻译服务</span></span></div>
   <div class="row"><span class="row-text"><span class="row-title">隐藏规则与设置</span><span class="row-desc">按网站存在本机，删掉扩展就一起没了</span></span></div>
-  <div class="row"><span class="row-text"><span class="row-title">剪藏文件</span><span class="row-desc">直接下载到你电脑上，不做云端同步</span></span></div>
+  <div class="row"><span class="row-text"><span class="row-title">Obsidian 剪藏</span><span class="row-desc">笔记通过 obsidian:// 交给 Obsidian，或下载 MD 文件，不经过任何服务器</span></span></div>
+  <div class="row"><span class="row-text"><span class="row-title">Google 免费翻译</span><span class="row-desc">选用该引擎时，要翻译的文字会发给 Google 翻译</span></span></div>
 </section>
 
 <p id="status" class="status" role="status"></p>

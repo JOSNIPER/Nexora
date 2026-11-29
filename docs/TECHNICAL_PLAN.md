@@ -180,3 +180,24 @@ PRD 原文 A 与 D 均为「增加 0.1 倍」系笔误，S 的表述也有歧义
 - [[L]] 符号泄漏修复（用户截图：个人卡译文里露出 [[L0]] 等原始令牌）：渲染后对译文克隆做文本节点清理（scrubTokens），任何路径漏出的令牌字面量都会被抹掉；发送前 dropStrayTokens 剔除超出本单元真实链接数的令牌。
 - 已保存的供应商在折叠行上直接有「测试」按钮（测已存配置，结果走设置页状态行），不必展开编辑表单。
 - 翻译快捷键可自定义：设置页「阅读与发送」加 Alt+键设置（translate.toggleKey，默认 f），内容脚本监听 Alt+该键切换本站翻译（输入框内不触发），改后刷新网页生效；manifest 的 Alt+F 命令保留。
+
+## v0.1.13 变更（2026-11-29，悬浮窗改侧边栏）
+- 按用户要求，工具栏弹窗改为浏览器右侧边栏（Side Panel API）：manifest 新增 sidePanel 权限与 side_panel.default_path（复用 src/ui/popup.html），action 去掉 default_popup；background 里 setPanelBehavior({ openPanelOnActionClick: true })，点工具栏图标即打开侧栏。
+- 侧栏常驻不关：总结结果、媒体列表不再因点一下别处就消失（这也是此前「总结无法正常使用」的加重因素）。面板宽度改为流式（min-width 300px，用户可拖动调整）。
+- 面板跨标签页常驻，因此 popup.js 监听 tabs.onActivated / onUpdated(complete)：切换标签页或页面加载完成时自动刷新媒体列表、翻译状态徽标与本站隐藏规则数。
+
+## v0.1.14 变更（2026-11-29）
+- AI 总结的输出语言与翻译目标语言一致：总结提示词（分块总结与多块合并两处）明确要求用目标语言书写，语言取自 translate.targetLang（经 providers.languageName 映射为语言名），不再由模型按原文语言自行决定。
+
+## v0.1.16 变更（2026-11-29，集成 flip-for-x 与 Obsidian Clipper + 翻译可靠性重构）
+- **翻译引擎双轨**：新增 Google 免费引擎（gtx 端点、无需 Key、逐段纯文本请求）为默认——LLM 批量协议的格式漂移、丢标点、回抄头等整类问题在该引擎下不存在；AI 服务保留为可选引擎（风格更好、可判定谩骂）。providers 列表同时供 AI 总结使用。
+- **flip-for-x 功能集成**（通用网页版）：双向翻译开关（外文→目标 / 目标→英文，按单元判定方向 unitTargetFor + detectUnitLang，日语不再因字形相近被误判为中文跳过）；中文简繁本地转换（zhconvert.js 常用字表，作用于中文译文）；屏蔽脏话谩骂（BLOCK 判定并入批量协议，命中则隐藏原单元并给可点开的占位，仅 AI 引擎）；回复语言与输入框翻译（右键菜单「翻译这个输入框」，跟随对方/总是英文/总是目标语言）；不翻译名单 skipSites（手动与自动都拦）；「这些人的帖子不翻译」按通用网页语境落为站点名单。
+- **Obsidian Clipper 功能集成**（MIT，见 LICENSE_AUDIT）：整页/选区/高亮三种剪藏来源，高亮模式在页面划选收集；笔记带 YAML 属性（title/source/author/published/created/description/tags），支持 {{title}} {{url}} {{date}} {{content}} {{selection}} {{highlights}} {{summary}} 等模板变量与笔记名格式；投递走 obsidian://（过长自动改下载）或直接下载 MD。设置页新增「Obsidian 剪藏」卡。
+- **面板三入口**：本页 / 翻译服务 / 功能开关（原「当前页」「功能」改名，翻译服务单开一页：引擎、方向、显示方式、目标语言、简繁、谩骂开关、回复语言、服务列表与测试、本站开关与不翻译名单）。
+- **总结可下载 MD**；**去除网页剪藏**（原 MD 剪藏由 Obsidian 剪藏取代，右键菜单改为「存到 Obsidian」）。
+- **视频下载改位**：下载按钮从面板列表移到每个视频自己的进度条/控制条上（YouTube/B 站原生控制条、其他播放器为进度条上方右侧悬浮），只给最佳来源：最高画质带音频的 MP4（渐进式文件优先、HLS 走合成为 MP4，pickBestMp4 纯函数判定）；面板媒体列表改为只读展示。
+- **翻译严重缺陷修复（X 侧边栏实测）**：根因三点——① 链接/按钮内短文案用「追加译文」渲染，出现「Show more 显示更多」；② X 按钮里的无障碍隐藏标签（1px 裁剪）被 textContent 扫入单元并翻译，与可见文案拼成「关注点击关注 @用户」；③ 单元可嵌套导致同一文本重复翻译渲染。修复：行内单元一律替换文本（保留图标子元素、快照原文可还原）；isVisuallyHidden（display:none / visibility:hidden / 1px clip）元素不收集、不抽取；aria-hidden 子树整体排除；collectUnits 严格禁止嵌套（最小单元胜）；交互容器判定扩到 [role=button]/[role=link]；行内 <code> 与链接一样走令牌保护；flex/grid 行内单元的对照克隆占满整行防挤压。新增 jsdom DOM 级测试（tests/dom.test.mjs）以 X 关注卡、趋势行、YouTube 评论、GitHub Markdown、表格、帖子卡等真实结构建模回归。
+
+## v0.1.15 变更（2026-11-29，译文丢句号）
+- 现象：原句有句号、译文经常没有——批量模式下模型把每个单元当片段，句末标点容易被丢。
+- 双保险修复：提示词加一条「保留句末标点」；代码层加确定性后处理 ensureFinalPunctuation（translate.js）——原句以 . ! ? … 。！？结尾（允许尾随引号/括号）而译文没有句末标点时，按目标语言补对应标点（中文补 。！？……，英文补 . ! ? ...），在批量结果落缓存与渲染前统一执行。单元测试覆盖句号/问号/感叹号/引号收尾/省略号/无标点原句/英译方向及与批量解析的组合。

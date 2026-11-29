@@ -62,17 +62,28 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
   });
 
   try {
+    // The panel is a right-hand side panel (v0.1.13), not a floating
+    // popup: clicking the toolbar icon opens it, and it stays open while
+    // the user browses — summaries and media lists no longer vanish on
+    // the first click elsewhere.
+    if (chrome.sidePanel && chrome.sidePanel.setPanelBehavior) {
+      chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch((err) => {
+        console.warn('[Nexora] sidePanel behavior failed', err);
+      });
+    }
     chrome.runtime.onInstalled.addListener(() => {
       try {
         chrome.contextMenus.create({ id: 'nexora-translate', title: 'Nexora: Translate page', contexts: ['page'] });
         chrome.contextMenus.create({ id: 'nexora-summarize', title: 'Nexora: Summarize page', contexts: ['page'] });
+        chrome.contextMenus.create({ id: 'nexora-clip', title: 'Nexora: Save to Obsidian', contexts: ['page'] });
         chrome.contextMenus.create({ id: 'nexora-hide', title: 'Nexora: Hide element', contexts: ['page'] });
+        chrome.contextMenus.create({ id: 'nexora-translate-input', title: 'Nexora: Translate this input', contexts: ['editable'] });
       } catch (err) { console.warn('[Nexora] contextMenus setup failed', err); }
     });
     chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       try {
         if (!tab || !tab.id) return;
-        const action = { 'nexora-translate': 'translate', 'nexora-summarize': 'summarize', 'nexora-hide': 'pick-hide' }[info.menuItemId];
+        const action = { 'nexora-translate': 'translate', 'nexora-summarize': 'summarize', 'nexora-clip': 'clip-obsidian', 'nexora-hide': 'pick-hide', 'nexora-translate-input': 'translate-input' }[info.menuItemId];
         if (action) await chrome.tabs.sendMessage(tab.id, { type: 'nexora/action', action });
       } catch (err) { console.warn('[Nexora] context menu action failed', err); }
     });

@@ -17,6 +17,13 @@ export const DEFAULT_SETTINGS = Object.freeze({
     mode: 'bilingual', // 'bilingual' (对照) | 'replace' (覆盖)
     autoSites: [], // hostnames where translation stays on: new content auto-translates
     toggleKey: 'f', // Alt + this key toggles translation for the current site
+    engine: 'google', // 'google' keyless MT (reliable default) | 'ai' the configured LLM providers
+    // flip-for-x style reading controls (v0.1.16), generalized to the web:
+    directions: { toTarget: true, fromTarget: false }, // foreign -> target / target -> English
+    chineseScript: 'off', // 'off' | 'simp' | 'trad' — local conversion of Chinese output
+    blockAbusive: false, // hide units the model judges as personal attacks
+    replyLang: 'follow', // input-box translation: 'follow' | 'en' | 'target'
+    skipSites: [], // hostnames where translation is fully disabled
     providers: [], // [{ id, name, baseURL, apiKey, model }]
     activeProviderId: '',
   },
@@ -34,6 +41,15 @@ export const DEFAULT_SETTINGS = Object.freeze({
   },
   ai: {
     providerId: '', // falls back to translate.activeProviderId
+  },
+  // Obsidian Clipper integration (v0.1.16): page / selection / highlights
+  // become Markdown notes with properties, via obsidian:// or download.
+  obsidian: {
+    vault: '', // vault name for obsidian:// links; empty = Obsidian's current vault
+    folder: '', // folder inside the vault, e.g. Clippings
+    mode: 'auto', // 'auto' (obsidian:// when short enough, else download) | 'uri' | 'download'
+    template: '', // custom note template with {{variables}}; empty = built-in layout
+    namePattern: '{{title}}', // note file name pattern
   },
 });
 

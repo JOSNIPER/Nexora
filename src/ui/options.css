@@ -25,3 +25,6 @@ body { max-width: 680px; margin: 0 auto; padding: 28px 20px 40px; font-size: 14p
 .prov-form { padding: 2px 0 12px; border-bottom: 1px solid var(--line); }
 .test-out { font-size: 12px; color: var(--muted); margin-left: 8px; }
 .prov-empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
+.fld textarea { flex: 1; border: none; background: transparent; font: inherit; font-size: 13.5px; color: var(--ink); resize: vertical; min-width: 0; }
+.fld textarea:focus { outline: none; }
+.fld textarea::placeholder { color: var(--muted); }
