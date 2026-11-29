@@ -22,7 +22,7 @@ const FEATURES = [
   { key: 'videoSpeed', label: '视频倍速', desc: '用快捷键调速，在输入框里打字时不触发' },
   { key: 'videoSnapshot', label: '视频截图', desc: '按视频原始分辨率存一帧，截不了会说明原因' },
   { key: 'hider', label: '元素隐藏', desc: '点哪藏哪，规则按网站分别保存' },
-  { key: 'mediaSniffer', label: '媒体嗅探', desc: '找出本页的视频和音频，列出来给你下载' },
+  { key: 'mediaSniffer', label: '媒体嗅探与下载按钮', desc: '在每个视频的进度条上放下载按钮，点一下交给 Mister Download Manager 下载' },
 ];
 
 let currentMode = 'bilingual';
@@ -69,22 +69,10 @@ async function init() {
     document.getElementById('key-inc').value = String(s.videoSpeed.keys.increase || '').toUpperCase();
     document.getElementById('preset-rules').checked = Boolean(s.hider.presetRulesEnabled);
     document.getElementById('rules-view').textContent = JSON.stringify(s.hider.rulesByDomain || {}, null, 2);
-    const obs = s.obsidian || {};
-    document.getElementById('obs-vault').value = obs.vault || '';
-    document.getElementById('obs-folder').value = obs.folder || '';
-    document.getElementById('obs-name').value = obs.namePattern || '{{title}}';
-    document.getElementById('obs-template').value = obs.template || '';
-    currentObsMode = obs.mode || 'auto';
-    renderObsModeSeg();
+    const mdm = s.mdm || {};
+    document.getElementById('mdm-base').value = mdm.base || 'https://127.0.0.1:8463';
+    document.getElementById('mdm-state').textContent = mdm.token ? '已配对，视频下载会交给 Mister Download Manager' : '未配对';
   } catch (err) { setStatus(String(err.message || err), true); }
-}
-
-let currentObsMode = 'auto';
-function renderObsModeSeg() {
-  document.querySelectorAll('#obs-mode-seg button').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.mode === currentObsMode);
-    btn.onclick = () => { currentObsMode = btn.dataset.mode; renderObsModeSeg(); };
-  });
 }
 
 // ---- multi-provider list: order = priority, failover follows the order ----
@@ -264,18 +252,28 @@ document.getElementById('rules-clear').addEventListener('click', async () => {
     setStatus('隐藏规则全清了，之前藏的东西刷新后会回来');
   } catch (err) { setStatus(String(err.message || err), true); }
 });
-document.getElementById('obs-save').addEventListener('click', async () => {
+document.getElementById('mdm-open').addEventListener('click', () => {
+  const base = document.getElementById('mdm-base').value.trim() || 'https://127.0.0.1:8463';
+  window.open(base.replace(/\/+$/, '') + '/', '_blank');
+  setStatus('在打开的页面里接受证书警告（高级 → 继续前往），然后回 MDM 远程控制里看配对码');
+});
+document.getElementById('mdm-pair').addEventListener('click', async () => {
   try {
-    await setSettings({
-      obsidian: {
-        vault: document.getElementById('obs-vault').value.trim(),
-        folder: document.getElementById('obs-folder').value.trim(),
-        mode: currentObsMode,
-        namePattern: document.getElementById('obs-name').value.trim() || '{{title}}',
-        template: document.getElementById('obs-template').value,
-      },
-    });
-    setStatus('剪藏设置存好了');
+    const base = document.getElementById('mdm-base').value.trim();
+    const code = document.getElementById('mdm-code').value.trim();
+    if (!code) { setStatus('先填 MDM 显示的配对码', true); return; }
+    setStatus('正在配对…');
+    await send('nexora/mdm/pair', { base, code });
+    document.getElementById('mdm-state').textContent = '已配对，视频下载会交给 Mister Download Manager';
+    document.getElementById('mdm-code').value = '';
+    setStatus('配对好了，之后点视频上的下载按钮就会交给 Mister Download Manager');
+  } catch (err) { setStatus(String(err.message || err), true); }
+});
+document.getElementById('mdm-unpair').addEventListener('click', async () => {
+  try {
+    await send('nexora/mdm/unpair');
+    document.getElementById('mdm-state').textContent = '未配对';
+    setStatus('解除配对了');
   } catch (err) { setStatus(String(err.message || err), true); }
 });
 

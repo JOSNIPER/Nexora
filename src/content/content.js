@@ -126,16 +126,11 @@
           send('nexora/media/report', { resources: all }).catch(function () {});
         });
         api.features.media = sn;
-        // The download button lives on each video's own control bar.
+        // The download button lives on each video's own control bar;
+        // clicking hands the page URL to Mister Download Manager.
         var vd = await load('src/features/video/videodl.js');
-        var hl2 = await load('src/features/media/hls.js');
         vd.initVideoDownloadButtons({
-          collect: function () {
-            var acc = api.features.media && api.features.media.list ? api.features.media.list() : [];
-            return sn.dedupeResources([].concat(acc, sn.collectMedia(document)));
-          },
-          downloadFile: function (url) { return send('nexora/media/download', { url: url }); },
-          downloadHls: function (url) { return hl2.startMp4Download(url); },
+          sendToMdm: function (url) { return send('nexora/mdm/add', { url: url }); },
         });
       } catch (e) { console.warn('[Nexora] mediaSniffer init failed', e); }
     }
@@ -167,30 +162,26 @@
           case 'translate-toggle': {
             return { ok: true, data: await toggleSiteAuto() };
           }
-          case 'download-mp4': {
-            if (!message.url) return { ok: false, error: '缺少流地址' };
-            var hl = await load('src/features/media/hls.js');
-            return { ok: true, data: hl.startMp4Download(message.url) };
-          }
           case 'summarize': {
             var a = await load('src/features/ai/ai.js');
             return { ok: true, data: await a.summarizeCurrentPage(settings) };
           }
-          case 'clip-obsidian': {
-            var cp = await load('src/features/ai/clipper.js');
-            var aiMod = await load('src/features/ai/ai.js');
-            var clipRes = await cp.clipToObsidian(settings, message.kind || 'auto', document, {
-              getSummary: function () { return aiMod.summarizeCurrentPage(settings).then(function (r) { return r.summary; }); },
-            });
-            return { ok: true, data: clipRes };
-          }
-          case 'highlight-mode': {
-            var cp2 = await load('src/features/ai/clipper.js');
-            return { ok: true, data: cp2.setHighlightMode(message.on, document) };
-          }
-          case 'clip-state': {
-            var cp3 = await load('src/features/ai/clipper.js');
-            return { ok: true, data: cp3.clipState(document) };
+          case 'save-md': {
+            // Save the page (or the current selection) as a Markdown
+            // file, downloaded directly. No Obsidian hand-off (removed
+            // v0.1.17 at the user's request: "直接保存为一个 MD 即可").
+            var exMd = await load('src/features/ai/extractor.js');
+            var xpMd = await load('src/features/ai/export.js');
+            var selText = '';
+            try { selText = String(document.getSelection() || '').trim(); } catch { /* ignore */ }
+            if (selText) {
+              var mdSel = '# ' + (document.title || '选段') + '\n\n> Source: ' + location.href + '\n\n' + selText + '\n';
+              var rSel = xpMd.downloadText(xpMd.safeName(document.title) + '-选段.md', mdSel, 'text/markdown');
+              return { ok: true, data: { filename: rSel.filename, kind: 'selection' } };
+            }
+            var artMd = exMd.extractFromDocument(document, location.href);
+            var rPage = xpMd.exportAsMarkdown(artMd);
+            return { ok: true, data: { filename: rPage.filename, kind: 'page' } };
           }
           case 'translate-input': {
             var el = api.lastEditable;

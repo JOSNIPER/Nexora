@@ -195,13 +195,6 @@ let lastSummary = null; // { summary, title }
 async function runAction(action) {
   setStatus('处理中…');
   try {
-    if (action === 'highlight-mode') {
-      const st = await sendAction('clip-state');
-      const data = await sendAction('highlight-mode', { on: !st.hlOn });
-      $('btn-highlight').textContent = data.hlOn ? `高亮模式开（已收 ${data.count} 条）` : '高亮模式';
-      setStatus(data.hlOn ? '高亮模式开了：在页面上划选文字就会收进来，收完点「存到 Obsidian」' : '高亮模式关了');
-      return;
-    }
     const data = await sendAction(action);
     if (action === 'translate') {
       if (data && data.toggled === 'off') setStatus('本站自动翻译关了，页面已还原，这个站以后不再自动翻');
@@ -213,54 +206,19 @@ async function runAction(action) {
       $('summary-body').textContent = data.summary + (data.complete ? '' : '\n\n（注：本页正文没能完整提取，这份总结可能不全）');
       $('summary-card').hidden = false;
       setStatus('总结好了，在上面这块里看，也能下载为 MD');
-    } else if (action === 'clip-obsidian' && data) {
-      const kindLabel = { page: '整页', selection: '选中文字', highlights: '高亮' }[data.kind] || data.kind;
-      setStatus(data.delivered === 'obsidian' ? `已把${kindLabel}存进 Obsidian：${data.filename}` : `已下载 ${data.filename}（${kindLabel}），放进 Obsidian 仓库就能用`);
-      refreshClipButton();
+    } else if (action === 'save-md' && data) {
+      setStatus(`已下载 ${data.filename}（${data.kind === 'selection' ? '选中文字' : '整页'}）`);
     } else if (action === 'pick-hide') setStatus('在页面上点一下要藏的东西就行，点错了去设置里删规则');
     else if (action === 'snapshot') setStatus('截好了，已存到下载文件夹');
     else setStatus('好了');
   } catch (err) { setStatus(String(err.message || err), true); }
 }
 
-async function refreshClipButton() {
-  try {
-    const st = await sendAction('clip-state');
-    if (st.highlights > 0) $('btn-highlight').textContent = `已收高亮 ${st.highlights} 条`;
-  } catch { /* page without content script */ }
-}
-
-function fileNameOf(url) {
-  try {
-    const u = new URL(url);
-    const last = u.pathname.split('/').filter(Boolean).pop();
-    return last ? decodeURIComponent(last) : u.hostname;
-  } catch { return String(url).slice(0, 60); }
-}
-
 function renderMediaList(resources) {
-  const list = $('media-list');
-  list.innerHTML = '';
-  $('media-count').textContent = String(resources.length);
-  if (!resources.length) {
-    const li = document.createElement('div');
-    li.className = 'media-empty';
-    li.textContent = '还没嗅探到媒体资源，播放一下视频再看看';
-    list.appendChild(li);
-    return;
-  }
-  // The list is informational only since v0.1.16: the actual download
-  // button sits on each video's own control bar (best MP4 with audio).
-  for (const r of resources) {
-    const li = document.createElement('div');
-    li.className = 'media-row';
-    const name = document.createElement('span');
-    name.className = 'media-name'; name.textContent = fileNameOf(r.url); name.title = r.url;
-    const fmt = document.createElement('span');
-    fmt.className = 'media-fmt'; fmt.textContent = r.format || r.kind || 'media';
-    li.append(name, fmt);
-    list.appendChild(li);
-  }
+  // The panel no longer lists media (removed v0.1.17 at the user's
+  // request); only the hero count remains. Downloads live on each
+  // video's own control bar and are handed to Mister Download Manager.
+  $('media-count').textContent = String((resources || []).length);
 }
 
 async function refreshMedia() {
@@ -302,7 +260,7 @@ document.querySelectorAll('.tab').forEach((tab) => {
     $('panel-page').hidden = tab.dataset.tab !== 'page';
     $('panel-translate').hidden = tab.dataset.tab !== 'translate';
     $('panel-features').hidden = tab.dataset.tab !== 'features';
-    if (tab.dataset.tab === 'page') { refreshMedia(); refreshClipButton(); }
+    if (tab.dataset.tab === 'page') { refreshMedia(); }
     if (tab.dataset.tab === 'translate') { renderTranslatePanel(); refreshTranslateState(); }
   });
 });
@@ -310,7 +268,6 @@ document.querySelectorAll('.tab').forEach((tab) => {
 document.querySelectorAll('[data-action]').forEach((btn) => {
   btn.addEventListener('click', () => runAction(btn.dataset.action));
 });
-$('media-refresh').addEventListener('click', refreshMedia);
 $('open-options').addEventListener('click', () => chrome.runtime.openOptionsPage());
 $('btn-manage-providers').addEventListener('click', () => chrome.runtime.openOptionsPage());
 $('summary-download').addEventListener('click', () => {
@@ -329,12 +286,12 @@ renderFeatures();
 renderTranslatePanel();
 refreshMedia();
 refreshTranslateState();
-refreshClipButton();
+
 
 // The side panel stays open while the user browses: when the active tab
 // changes or finishes loading, re-read what belongs to the current page.
 if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.onActivated) {
-  chrome.tabs.onActivated.addListener(() => { refreshMedia(); refreshTranslateState(); renderFeatures(); refreshClipButton(); });
+  chrome.tabs.onActivated.addListener(() => { refreshMedia(); refreshTranslateState(); renderFeatures(); });
   chrome.tabs.onUpdated.addListener((_tabId, info) => {
     if (info && info.status === 'complete') { refreshMedia(); refreshTranslateState(); }
   });

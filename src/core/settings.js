@@ -42,14 +42,13 @@ export const DEFAULT_SETTINGS = Object.freeze({
   ai: {
     providerId: '', // falls back to translate.activeProviderId
   },
-  // Obsidian Clipper integration (v0.1.16): page / selection / highlights
-  // become Markdown notes with properties, via obsidian:// or download.
-  obsidian: {
-    vault: '', // vault name for obsidian:// links; empty = Obsidian's current vault
-    folder: '', // folder inside the vault, e.g. Clippings
-    mode: 'auto', // 'auto' (obsidian:// when short enough, else download) | 'uri' | 'download'
-    template: '', // custom note template with {{variables}}; empty = built-in layout
-    namePattern: '{{title}}', // note file name pattern
+  // Mister Download Manager remote control (v0.1.17): the in-player
+  // download button hands the page URL to MDM's HTTPS api/add. The
+  // token comes from a one-time pairing (see features/media/mdm.js).
+  mdm: {
+    base: 'https://127.0.0.1:8463',
+    token: '',
+    deviceName: 'Nexora',
   },
 });
 

@@ -6,14 +6,12 @@ import { blocksToMarkdown } from '../src/features/ai/export.js';
 import { generateSelector, isSafeSelector } from '../src/features/hider/hider.js';
 import { nextRate, toggleRate, clampRate, shouldIgnoreKeyEvent } from '../src/features/video/speed.js';
 import { classifyResource, dedupeResources } from '../src/features/media/sniffer.js';
-import { shouldSkipNode, needsTranslation, skeletonKey, stripTokenLiterals, dropStrayTokens, ensureFinalPunctuation, detectUnitLang, unitTargetFor, effectiveEngine } from '../src/features/translate/translate.js';
+import { shouldSkipNode, needsTranslation, skeletonKey, stripTokenLiterals, dropStrayTokens, ensureFinalPunctuation, detectUnitLang, unitTargetFor, effectiveEngine, contrastRatio, readableColor, parseColor } from '../src/features/translate/translate.js';
+import { normalizeMdmBase, buildPairBody, buildAddBody, mdmErrorZh, DEFAULT_MDM_BASE } from '../src/features/media/mdm.js';
 import { parseBatchResponse, parseBatchFull, buildBatchUserMsg, stripLeak, callWithFailover, orderedProviders, languageName } from '../src/features/translate/providers.js';
 import { toTraditional, toSimplified, convertScript, S2T_SIZE } from '../src/features/translate/zhconvert.js';
 import { parseGtxResponse, googleTranslateUnit } from '../src/features/translate/google.js';
-import { buildNote, renderTemplate, noteName, buildFrontmatter } from '../src/features/ai/obsidian.js';
-import { pickBestMp4, qualityScore } from '../src/features/video/videodl.js';
 import { buildSummaryPrompt } from '../src/features/ai/ai.js';
-import { parsePlaylist } from '../src/features/media/hls.js';
 import { DEFAULT_SETTINGS, mergeSettings, migrateSettings } from '../src/core/settings.js';
 
 test('extractor: HTML -> structure keeps headings, paragraphs and list items', () => {
@@ -155,26 +153,7 @@ test('translate: token literals never survive to the reader', () => {
   assert.equal(dropStrayTokens('a [[L0]] b [[L1]] c', 2), 'a [[L0]] b [[L1]] c');
 });
 
-test('hls: playlist parsing (master / fmp4 / ts / encrypted / live)', () => {
-  const master = parsePlaylist('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nlow.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2400000\nhi.m3u8\n', 'https://cdn.example.com/root/main.m3u8');
-  assert.equal(master.isMaster, true);
-  assert.equal(master.variants.length, 2);
-  assert.equal(master.variants[1].url, 'https://cdn.example.com/root/hi.m3u8');
-  const fmp4 = parsePlaylist('#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\n#EXTINF:4,\nseg1.m4s\n#EXTINF:4,\nseg2.m4s\n#EXT-X-ENDLIST\n', 'https://cdn.example.com/v/list.m3u8');
-  assert.equal(fmp4.isFmp4, true);
-  assert.equal(fmp4.initUrl, 'https://cdn.example.com/v/init.mp4');
-  assert.equal(fmp4.segments.length, 2);
-  assert.equal(fmp4.hasEndList, true);
-  const ts = parsePlaylist('#EXTM3U\n#EXTINF:4,\na.ts\n#EXT-X-ENDLIST\n', 'https://cdn.example.com/v/list.m3u8');
-  assert.equal(ts.isFmp4, false);
-  assert.equal(ts.encrypted, false);
-  const enc = parsePlaylist('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="k.key"\n#EXTINF:4,\na.ts\n#EXT-X-ENDLIST\n', 'https://cdn.example.com/v/list.m3u8');
-  assert.equal(enc.encrypted, true);
-  assert.equal(enc.keyMethod, 'AES-128');
-  const live = parsePlaylist('#EXTM3U\n#EXTINF:4,\na.ts\n', 'https://cdn.example.com/v/list.m3u8');
-  assert.equal(live.hasEndList, false);
-  assert.throws(() => parsePlaylist('not a playlist', 'https://x/'), /M3U8/);
-});
+
 
 test('translate: dropped final punctuation is restored (user-reported)', () => {
   // The reported case: source ends with a period, model drops it.
@@ -259,41 +238,33 @@ test('google engine: gtx response parsing and token-safe unit translation', asyn
   assert.equal(effectiveEngine({ translate: { providers: [{ id: 'a', baseURL: 'https://x/v1', apiKey: 'k', model: 'm' }] } }), 'ai');
 });
 
-test('obsidian: note building with frontmatter and templates', () => {
-  const fm = buildFrontmatter({ title: 'T "quoted"', source: 'https://x.com/a', created: '2026-11-29', tags: ['clippings'] });
-  assert.match(fm, /title: "T \\"quoted\\""/);
-  assert.match(fm, /tags:\n  - "clippings"/);
-  assert.equal(renderTemplate('{{title}} @ {{date}} {{missing}}', { title: 'Hi', date: '2026-11-29' }), 'Hi @ 2026-11-29 ');
-  const note = buildNote({
-    kind: 'page', article: { title: 'Page', markdown: 'Body text' },
-    meta: { url: 'https://x.com/a', title: 'Page' }, settings: {}, now: new Date('2026-11-29T00:00:00Z'),
-  });
-  assert.match(note.content, /^---\ntitle: "Page"/);
-  assert.match(note.content, /Body text\n$/);
-  const sel = buildNote({
-    kind: 'selection', selectionText: 'chosen words',
-    meta: { url: 'https://x.com/a', title: 'Page' }, settings: { obsidian: { template: 'Quote: {{selection}} ({{url}})' } },
-  });
-  assert.match(sel.content, /Quote: chosen words \(https:\/\/x\.com\/a\)/);
-  assert.equal(noteName('{{title}}', { title: 'A/B: C' }, (s) => s.replace(/[\\/:*?"<>|]+/g, ' ')), 'A B  C');
+
+
+
+
+test('translate: translation color can never blend into the background', () => {
+  assert.deepEqual(parseColor('rgb(15, 20, 25)'), [15, 20, 25, 1]);
+  assert.deepEqual(parseColor('rgba(0, 0, 0, 0.5)'), [0, 0, 0, 0.5]);
+  assert.ok(contrastRatio('rgb(0, 0, 0)', 'rgb(255, 255, 255)') > 20);
+  assert.ok(contrastRatio('rgb(145, 152, 161)', 'rgb(13, 17, 23)') > 4); // GitHub dark muted on canvas
+  // The X/GitHub failure: container ink sampled on a dark page.
+  assert.equal(readableColor('rgb(15, 20, 25)', 'rgb(0, 0, 0)'), 'rgb(233, 235, 238)');
+  // Light text sampled on a light page flips dark.
+  assert.equal(readableColor('rgb(240, 240, 240)', 'rgb(255, 255, 255)'), 'rgb(17, 20, 24)');
+  // A readable pair passes through untouched.
+  assert.equal(readableColor('rgb(145, 152, 161)', 'rgb(13, 17, 23)'), 'rgb(145, 152, 161)');
+  assert.equal(readableColor('rgb(31, 35, 40)', 'rgb(255, 255, 255)'), 'rgb(31, 35, 40)');
 });
 
-test('videodl: best MP4 (highest quality, with audio) selection', () => {
-  assert.equal(qualityScore('https://cdn/v_720p.mp4'), 720);
-  assert.equal(qualityScore('https://cdn/v-1080.mp4'), 1080);
-  assert.equal(qualityScore('https://cdn/v.mp4'), 0);
-  const res = [
-    { url: 'https://cdn/v_360p.mp4', format: 'mp4' },
-    { url: 'https://cdn/v_1080p.mp4', format: 'mp4' },
-    { url: 'https://cdn/list.m3u8', format: 'm3u8' },
-  ];
-  // Direct playback: the playing file wins unless a clearly better MP4 exists.
-  assert.deepEqual(pickBestMp4(res, 'https://cdn/v_360p.mp4'), { type: 'file', url: 'https://cdn/v_1080p.mp4' });
-  assert.deepEqual(pickBestMp4(res, 'https://cdn/v_1080p.mp4'), { type: 'file', url: 'https://cdn/v_1080p.mp4' });
-  // MSE/blob playback: HLS first (variants carry audio), else best MP4.
-  assert.deepEqual(pickBestMp4(res, 'blob:https://x/1'), { type: 'hls', url: 'https://cdn/list.m3u8' });
-  assert.deepEqual(pickBestMp4([res[0], res[1]], 'blob:https://x/1'), { type: 'file', url: 'https://cdn/v_1080p.mp4' });
-  assert.equal(pickBestMp4([], ''), null);
+test('mdm: pairing and add request shapes, error wording', () => {
+  assert.equal(normalizeMdmBase(''), DEFAULT_MDM_BASE);
+  assert.equal(normalizeMdmBase('127.0.0.1:8463/'), 'https://127.0.0.1:8463');
+  assert.equal(normalizeMdmBase('https://192.168.1.9:8463/'), 'https://192.168.1.9:8463');
+  assert.deepEqual(buildPairBody('12 34 56 78'), { code: '12345678', name: 'Nexora' });
+  assert.deepEqual(buildAddBody('https://www.youtube.com/watch?v=x'), { url: 'https://www.youtube.com/watch?v=x', start: true });
+  assert.match(mdmErrorZh(0, null), /连不上/);
+  assert.match(mdmErrorZh(401, null), /配对失效/);
+  assert.match(mdmErrorZh(400, { error: 'bad-address' }), /bad-address/);
 });
 
 test('settings: defaults and deep merge', () => {

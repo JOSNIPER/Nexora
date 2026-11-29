@@ -35,11 +35,10 @@
         <div class="grid2">
           <button class="btn btn-block" data-action="summarize" type="button">总结全文</button>
           <button class="btn btn-block" data-action="snapshot" type="button">截取视频帧</button>
-          <button class="btn btn-block" data-action="clip-obsidian" type="button">存到 Obsidian</button>
-          <button class="btn btn-block" data-action="highlight-mode" type="button" id="btn-highlight">高亮模式</button>
         </div>
+        <button class="btn btn-block" data-action="save-md" type="button">保存为 MD</button>
         <button class="btn btn-block" data-action="pick-hide" type="button">点选隐藏元素</button>
-        <p class="hint">翻译和总结会把本页正文发给所选引擎；存到 Obsidian 走 obsidian:// 或本地下载。</p>
+        <p class="hint">翻译和总结会把本页正文发给所选引擎；保存为 MD 直接下载文件，有选中文字时只存选段。</p>
       </div>
 
       <div class="card" id="summary-card" hidden>
@@ -50,13 +49,6 @@
         <div class="summary-body" id="summary-body"></div>
       </div>
 
-      <div class="card">
-        <div class="card-head">
-          <h2>本页媒体（下载按钮在视频进度条上）</h2>
-          <button class="mini" id="media-refresh" type="button">刷新</button>
-        </div>
-        <div id="media-list"></div>
-      </div>
     </section>
 
     <section id="panel-translate" hidden>

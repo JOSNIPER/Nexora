@@ -91,13 +91,3 @@ export function observeMedia(onFound) {
   } catch { /* PerformanceObserver unsupported: DOM scan only */ }
   return { list: () => [...found.values()], stop: () => { try { po && po.disconnect(); } catch { /* ignore */ } } };
 }
-
-/** Download via chrome.downloads (background usually performs this). */
-export function downloadResource(resource) {
-  const r = typeof resource === 'string' ? classifyResource(resource) : resource;
-  if (!r) return Promise.reject(new Error('Unsupported or protected media resource'));
-  if (typeof chrome !== 'undefined' && chrome.runtime) {
-    return chrome.runtime.sendMessage({ type: 'nexora/media/download', payload: { url: r.url } });
-  }
-  return Promise.reject(new Error('chrome.downloads is unavailable in this context'));
-}

@@ -324,6 +324,70 @@ function scrubTokens(root) {
   } catch { /* isolated */ }
 }
 
+/** Parse an rgb()/rgba() computed color into [r, g, b, a]. */
+export function parseColor(str) {
+  const m = String(str || '').match(/rgba?\(([^)]+)\)/);
+  if (!m) return null;
+  const parts = m[1].split(',').map((s) => parseFloat(s));
+  if (parts.length < 3 || parts.some((n) => Number.isNaN(n))) return null;
+  return [parts[0], parts[1], parts[2], parts.length > 3 ? parts[3] : 1];
+}
+
+function relLuminance([r, g, b]) {
+  const f = (v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); };
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+
+/** WCAG contrast ratio between two rgb()/rgba() colors (pure, tested). */
+export function contrastRatio(fgStr, bgStr) {
+  const fg = parseColor(fgStr); const bg = parseColor(bgStr);
+  if (!fg || !bg) return 21;
+  const l1 = relLuminance(fg); const l2 = relLuminance(bg);
+  const hi = Math.max(l1, l2); const lo = Math.min(l1, l2);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/**
+ * Keep fg when it reads against bg; otherwise fall back to a near-black
+ * or near-white that always does (pure, tested). This is the guarantee
+ * that a translation can never blend into the page background.
+ */
+export function readableColor(fgStr, bgStr) {
+  if (contrastRatio(fgStr, bgStr) >= 2.6) return fgStr;
+  const bg = parseColor(bgStr);
+  const darkBg = bg ? relLuminance(bg) < 0.35 : false;
+  return darkBg ? 'rgb(233, 235, 238)' : 'rgb(17, 20, 24)';
+}
+
+/** First element at or under el that directly holds visible text. */
+function textBearingEl(el) {
+  if (!el) return null;
+  const hasText = (n) => {
+    for (const c of n.childNodes) if (c.nodeType === 3 && c.nodeValue.trim()) return true;
+    return false;
+  };
+  if (hasText(el)) return el;
+  for (const c of el.children) {
+    const hit = textBearingEl(c);
+    if (hit) return hit;
+  }
+  return el;
+}
+
+/** Nearest opaque background at or above el; page default otherwise. */
+function effectiveBackground(el) {
+  let n = el;
+  while (n && n.nodeType === 1) {
+    try {
+      const bg = getComputedStyle(n).backgroundColor;
+      const parsed = parseColor(bg);
+      if (parsed && parsed[3] > 0) return bg;
+    } catch { /* keep walking */ }
+    n = n.parentElement;
+  }
+  return 'rgb(255, 255, 255)';
+}
+
 export function renderBlockUnit(unit, translated, mode) {
   const el = unit.el;
   processedEls.add(el);
@@ -331,12 +395,15 @@ export function renderBlockUnit(unit, translated, mode) {
   out.setAttribute('data-nexora-tr', '');
   out.className = el.className || '';
   out.setAttribute('dir', 'auto');
-  if (mode === 'bilingual') {
-    // The translation must read like body text: same color as the
-    // original element's own text, so it works on dark and light pages
-    // alike (a fixed gray disappeared into dark backgrounds).
-    try { out.style.color = getComputedStyle(el).color; } catch { /* inherit */ }
-  }
+  // The translation must read like body text. The glyph color lives on
+  // the text-bearing descendant (on X the container's own color is the
+  // light-theme ink, which vanished into the dark background), so sample
+  // THAT color — then verify it against the effective background and
+  // swap in a readable fallback when the pair would blend together.
+  try {
+    const fg = getComputedStyle(textBearingEl(el)).color;
+    out.style.color = readableColor(fg, effectiveBackground(el));
+  } catch { /* inherit */ }
   fillWithTokens(out, translated, unit.links);
   scrubTokens(out);
   // In a flex/grid row (X trend rows, card headers) the clone would

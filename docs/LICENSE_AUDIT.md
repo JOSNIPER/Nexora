@@ -8,8 +8,9 @@
 | Immersive Translate（immersive-translate/immersive-translate） | 现行版本为非自由许可证，历史版本曾涉及 AGPL 争议 | 否 | 只研究其功能、用户体验与适用场景，不复用任何代码，避免许可证不确定性传染本项目。 |
 | Cat Catch 猫抓（xifangczy/cat-catch） | GPL-3.0 | 否 | 只研究媒体嗅探思路。GPL-3.0 具有传染性：复用其代码将使整个项目须以 GPL-3.0 发布，故不复用代码。 |
 | yt-dlp（yt-dlp/yt-dlp） | 源码为 Unlicense；但其发行二进制捆绑了 GPL 组件（如 ffmpeg 等外部件随发行版分发时的情形） | 否 | 除许可证因素外，yt-dlp 是 Python CLI，技术上无法嵌入浏览器扩展（见 TECHNICAL_PLAN.md 第 5.2 节）。仅作能力边界参考；本地伴侣等桥接方案已取消，不做。 |
-| mux.js（videojs/mux.js）7.0.0 | Apache-2.0 | 是（vendored 原文件） | `src/vendor/mux.min.js` 为官方构建原文件，未修改；文件头自带 `@license Apache-2.0` 声明。用于把 MPEG-TS 分片转封装为 MP4（见 TECHNICAL_PLAN.md v0.1.11）。 |
-| Obsidian Clipper（obsidianmd/obsidian-clipper） | MIT | 否（功能适配，代码自写） | v0.1.16 按用户要求集成其剪藏功能形态：整页/选区/高亮三种来源、YAML 属性（properties）、{{变量}} 模板、笔记名格式、obsidian:// 投递。实现为本项目自有模块（ai/obsidian.js、ai/clipper.js），未复制其代码。 |
+| mux.js（videojs/mux.js）7.0.0 | Apache-2.0 | 已移除 | v0.1.11 曾 vendored 用于 TS→MP4 转封装；v0.1.17 起视频下载整体交给 Mister Download Manager，本文件与 HLS 合成代码一并删除。 |
+| Obsidian Clipper（obsidianmd/obsidian-clipper） | MIT | 已移除 | v0.1.16 曾按其功能形态自写剪藏集成；v0.1.17 按用户要求整体移除，剪藏改为直接下载 MD 文件，相关模块已删除。 |
+| Mister Download Manager（anefzaoui/misterdownloadmanager） | GPL-3.0 | 否（仅调用公开接口） | v0.1.17 集成：不使用其任何代码，只调用它文档化的远程控制 HTTPS API（POST /api/pair 配对、POST /api/add 交页面地址），与其官方扩展的远程模式同路。MDM 本体由用户自行安装。 |
 
 ## 处理原则
 

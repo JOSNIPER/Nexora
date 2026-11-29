@@ -45,9 +45,3 @@ export function exportAsMarkdown(article) {
 export function safeName(title) {
   return String(title || 'nexora-clip').replace(/[\\/:*?"<>|]+/g, '-').trim().slice(0, 80) || 'nexora-clip';
 }
-
-/** Build an obsidian:// URI for a Markdown note. */
-export function obsidianUri(vault, file, content) {
-  const params = new URLSearchParams({ vault: vault || '', file: file || '', content: content || '' });
-  return `obsidian://new?${params.toString()}`;
-}

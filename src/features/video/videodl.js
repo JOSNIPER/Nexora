@@ -1,42 +1,11 @@
-// In-player download button (v0.1.16): the download affordance lives on
-// the video's own control bar — YouTube/Bilibili native bars, or an
-// overlay just above the bar on other players — not in the panel list.
-// One click gets the best MP4 with audio: the progressive file the page
-// offers at the highest quality, or the best HLS variant merged to MP4.
-
-/** Rough quality score from a URL's resolution tokens (1080p > 720p > ...). */
-export function qualityScore(url) {
-  const s = String(url || '');
-  const m = s.match(/(\d{3,4})\s*p/i) || s.match(/(?:^|[^0-9])(2160|1440|1080|720|540|480|360|240)(?:[^0-9]|$)/);
-  return m ? Number(m[1]) : 0;
-}
-
-/**
- * Pick the single best downloadable source for a video.
- * resources: sniffer entries { url, format }. currentSrc: video.currentSrc.
- * Returns { type: 'file' | 'hls', url } or null.
- * Rules: a direct http(s) currentSrc is what is actually playing (with
- * audio when progressive) — only beaten by a clearly higher-quality MP4
- * among the sniffed resources. For MSE/blob playback (adaptive), prefer
- * HLS (its variants carry audio), else the best MP4.
- */
-export function pickBestMp4(resources, currentSrc) {
-  const list = (resources || []).filter((r) => r && r.url && /^https?:/i.test(r.url));
-  const mp4s = list.filter((r) => String(r.format || '').toLowerCase() === 'mp4');
-  const bestMp4 = mp4s.slice().sort((a, b) => qualityScore(b.url) - qualityScore(a.url))[0] || null;
-  const src = String(currentSrc || '');
-  if (/^https?:/i.test(src)) {
-    if (/\.m3u8(\?|#|$)/i.test(src)) return { type: 'hls', url: src };
-    if (bestMp4 && qualityScore(bestMp4.url) > qualityScore(src) && bestMp4.url !== src) {
-      return { type: 'file', url: bestMp4.url };
-    }
-    return { type: 'file', url: src };
-  }
-  const hls = list.find((r) => String(r.format || '').toLowerCase() === 'm3u8');
-  if (hls) return { type: 'hls', url: hls.url };
-  if (bestMp4) return { type: 'file', url: bestMp4.url };
-  return null;
-}
+// In-player download button: the download affordance lives on the
+// video's own control bar — YouTube/Bilibili native bars, or an overlay
+// just above the bar on other players — not in the panel list.
+//
+// Since v0.1.17 the click hands the PAGE URL to Mister Download
+// Manager (its remote-control api/add), which extracts and downloads
+// the video itself at the best quality with audio. Nexora no longer
+// sniffs out or assembles video files on its own.
 
 const DL_BTN_CLASS = 'nexora-vdl-btn';
 const DL_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
@@ -47,34 +16,28 @@ function dlToast(container, text) {
     el.textContent = text;
     el.style.cssText = 'position:absolute;left:50%;bottom:64px;transform:translateX(-50%);background:#1A1A18;color:#FFD23F;font-size:13px;padding:6px 14px;border-radius:999px;z-index:2147483001;pointer-events:none;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;max-width:80%;text-align:center';
     container.appendChild(el);
-    setTimeout(() => el.remove(), 3200);
+    setTimeout(() => el.remove(), 3600);
   } catch { /* ignore */ }
 }
 
 export function initVideoDownloadButtons(deps) {
-  // deps: { collect: () => resources, downloadFile: (url) => Promise, downloadHls: (url) => any }
+  // deps: { sendToMdm: (pageUrl) => Promise<{ok, error?}> }
   if (typeof document === 'undefined') return { scan: () => {} };
 
   function makeButton(video, container) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = DL_BTN_CLASS;
-    btn.title = 'Nexora 下载：最高画质 MP4（带音频）';
-    btn.setAttribute('aria-label', 'Nexora 下载视频（最高画质 MP4）');
+    btn.title = 'Nexora 下载：交给 Mister Download Manager（最高画质、带音频）';
+    btn.setAttribute('aria-label', 'Nexora 下载视频（Mister Download Manager）');
     btn.innerHTML = DL_SVG;
     btn.addEventListener('click', async (ev) => {
       ev.preventDefault(); ev.stopPropagation();
       try {
-        const resources = deps.collect ? deps.collect() : [];
-        const pick = pickBestMp4(resources, video.currentSrc || '');
-        if (!pick) { dlToast(container, '没找到可下载的 MP4 源，播放一会儿再试'); return; }
-        if (pick.type === 'hls') {
-          deps.downloadHls(pick.url);
-          dlToast(container, '正在合成最高画质 MP4，进度看页面左下角');
-        } else {
-          await deps.downloadFile(pick.url);
-          dlToast(container, '开始下载最高画质 MP4');
-        }
+        dlToast(container, '正在交给 Mister Download Manager…');
+        const res = await deps.sendToMdm(location.href);
+        if (res && res.ok) dlToast(container, '已交给 Mister Download Manager 下载（最高画质、带音频）');
+        else dlToast(container, (res && res.error) || '交给 Mister Download Manager 失败');
       } catch (err) {
         dlToast(container, String(err && err.message ? err.message : err));
       }
