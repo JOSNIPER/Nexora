@@ -11,7 +11,7 @@ globalThis.document = dom.window.document;
 globalThis.getComputedStyle = dom.window.getComputedStyle;
 globalThis.NodeFilter = dom.window.NodeFilter;
 
-const { collectUnits, extractUnit, renderInlineUnit, renderBlockUnit, restorePage, isVisuallyHidden } =
+const { collectUnits, extractUnit, renderInlineUnit, renderBlockUnit, restorePage, isVisuallyHidden, allRoots } =
   await import('../src/features/translate/translate.js');
 
 function fixture(html) {
@@ -153,4 +153,31 @@ test('dom: aria-hidden duplicates are invisible to collection', () => {
   const units = collectUnits(doc);
   const headlineUnits = units.filter((u) => extractUnit(u.el).text.includes('Visible headline'));
   assert.equal(headlineUnits.length, 1);
+});
+
+test('dom: open shadow DOM content is collected and rendered (Reddit shreddit case)', () => {
+  const doc = fixture('<div id="host"></div><p>Light DOM paragraph stays reachable too.</p>');
+  const host = doc.getElementById('host');
+  const shadow = host.attachShadow({ mode: 'open' });
+  shadow.innerHTML = '<p>Been a customer for over twenty years, screwed by high fees.</p>';
+  assert.equal(allRoots(doc).length, 2);
+  const units = collectUnits(doc);
+  const shadowP = shadow.querySelector('p');
+  assert.ok(units.some((u) => u.el === shadowP), 'shadow paragraph must be a unit');
+  const unit = units.find((u) => u.el === shadowP);
+  const { text } = extractUnit(shadowP);
+  assert.match(text, /Been a customer/);
+  renderBlockUnit({ ...unit, links: [] }, '当了二十多年客户，被高额费用坑惨了。', 'bilingual');
+  const out = shadow.querySelector('[data-nexora-tr]');
+  assert.ok(out, 'translation must render inside the shadow tree');
+  assert.match(out.textContent, /二十多年客户/);
+  restorePage(doc);
+  assert.equal(shadow.querySelector('[data-nexora-tr]'), null, 'restore must reach into shadow trees');
+});
+
+test('dom: block clone keeps the slot attribute (slotted content must stay visible)', () => {
+  const doc = fixture('<div><p slot="text-body">A slotted body paragraph with enough text.</p></div>');
+  const p = doc.querySelector('p');
+  const out = renderBlockUnit({ el: p, tier: 'block', links: [] }, '带 slot 的正文段落译文。', 'bilingual');
+  assert.equal(out.getAttribute('slot'), 'text-body');
 });

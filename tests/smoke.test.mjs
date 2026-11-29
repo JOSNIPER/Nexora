@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { extractFromHtml } from '../src/features/ai/extractor.js';
-import { blocksToMarkdown } from '../src/features/ai/export.js';
 import { generateSelector, isSafeSelector } from '../src/features/hider/hider.js';
 import { nextRate, toggleRate, clampRate, isEditableTarget } from '../src/features/video/speed.js';
 import { classifyResource, dedupeResources } from '../src/features/media/sniffer.js';
@@ -10,44 +8,10 @@ import { skeletonKey, stripTokenLiterals, dropStrayTokens, ensureFinalPunctuatio
 import { parseBatchResponse, parseBatchFull, buildBatchUserMsg, stripLeak, callWithFailover, orderedProviders, languageName } from '../src/features/translate/providers.js';
 import { toTraditional, toSimplified, convertScript, S2T_SIZE } from '../src/features/translate/zhconvert.js';
 import { parseGtxResponse, googleTranslateUnit } from '../src/features/translate/google.js';
-import { buildSummaryPrompt } from '../src/features/ai/ai.js';
 import { DEFAULT_SETTINGS, mergeSettings, migrateSettings } from '../src/core/settings.js';
 
-test('extractor: HTML -> structure keeps headings, paragraphs and list items', () => {
-  const html = `<html><head><title>Sample Title</title></head><body>
-    <h1>Sample Title</h1>
-    <p>${'A meaningful paragraph with enough text. '.repeat(8)}</p>
-    <h2>Section</h2>
-    <ul><li>First item</li><li>Second item</li></ul>
-  </body></html>`;
-  const article = extractFromHtml(html, 'https://example.com/a');
-  assert.equal(article.title, 'Sample Title');
-  assert.ok(article.blocks.some((b) => b.type === 'heading' && b.level === 1));
-  assert.ok(article.blocks.some((b) => b.type === 'paragraph'));
-  assert.equal(article.blocks.filter((b) => b.type === 'list-item').length, 2);
-  assert.equal(article.complete, true);
-});
 
-test('extractor: short page is flagged incomplete', () => {
-  const article = extractFromHtml('<p>tiny</p>');
-  assert.equal(article.complete, false);
-  assert.match(article.completenessNote, /incomplete/i);
-});
 
-test('export: blocks -> Markdown', () => {
-  const md = blocksToMarkdown([
-    { type: 'heading', level: 2, text: 'Head' },
-    { type: 'paragraph', text: 'Body text' },
-    { type: 'list-item', text: 'Item one' },
-    { type: 'image', src: 'https://example.com/x.png', alt: 'pic' },
-    { type: 'table', rows: [['a', 'b'], ['1', '2']] },
-  ], { title: 'Doc', sourceUrl: 'https://example.com' });
-  assert.match(md, /^# Doc/m);
-  assert.match(md, /^## Head/m);
-  assert.match(md, /^- Item one/m);
-  assert.match(md, /!\[pic\]\(https:\/\/example\.com\/x\.png\)/);
-  assert.match(md, /\| a \| b \|/);
-});
 
 test('hider: selector generation from descriptor', () => {
   assert.equal(generateSelector({ tagName: 'DIV', id: 'ad-top', classList: [] }), '#ad-top');
@@ -161,17 +125,11 @@ test('translate: dropped final punctuation is restored (user-reported)', () => {
   assert.equal(ensureFinalPunctuation('Second one ends here.', parsed.get(1), 'zh-CN'), '第二段也没有句号。');
 });
 
-test('ai: summary prompt pins the output language to the translate target', () => {
-  assert.equal(languageName('zh-CN'), 'Simplified Chinese');
-  assert.equal(languageName('en'), 'English');
-  assert.match(buildSummaryPrompt('body text', true, 'English'), /Write the whole summary in English/);
-  assert.match(buildSummaryPrompt('body text', true), /Write the whole summary in Simplified Chinese/);
-});
 
-test('manifest: floating window with Alt+N toggle, no side panel, version 0.1.21', async () => {
+test('manifest: floating window with Alt+N toggle, no side panel, version 0.1.22', async () => {
   const { readFile } = await import('node:fs/promises');
   const m = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
-  assert.equal(m.version, '0.1.21');
+  assert.equal(m.version, '0.1.22');
   assert.equal(m.side_panel, undefined);
   assert.ok(!m.permissions.includes('sidePanel'));
   assert.equal(m.action.default_popup, undefined);

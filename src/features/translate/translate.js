@@ -213,6 +213,20 @@ function hasBlockChild(el) {
   return false;
 }
 
+/** document + 每个 open shadow root（递归）。Reddit 等 Web Components
+ * 站点的正文住在 shadow 树里，只查 document 永远翻不到（用户实报）；
+ * closed shadowRoot 为 null，是平台硬限制，沉浸式翻译同样不支持。 */
+export function allRoots(doc = document) {
+  const roots = [doc];
+  const walk = (root) => {
+    root.querySelectorAll('*').forEach((el) => {
+      if (el.shadowRoot) { roots.push(el.shadowRoot); walk(el.shadowRoot); }
+    });
+  };
+  walk(doc);
+  return roots;
+}
+
 /**
  * 收集单元：tier 'block' 块元素与叶子块；tier 'inline' 链接/按钮/标签内的短串。
  * 单元绝不嵌套——嵌套意味着同一文本被翻两遍、渲染两遍（X 侧边栏乱码的根源），最小单元胜出。
@@ -230,13 +244,14 @@ export function collectUnits(doc = document) {
     seen.add(el);
     units.push({ el, tier });
   };
-  doc.querySelectorAll(BLOCK_SELECTOR).forEach((el) => {
+  for (const root of allRoots(doc)) {
+  root.querySelectorAll(BLOCK_SELECTOR).forEach((el) => {
     if (el.closest('a, button, [role="button"], [role="link"]')) return;
     if (el.querySelector(BLOCK_SELECTOR)) return; // 外层胜出
     push(el, 'block');
   });
   // 叶子块：只有行内内容的 div/span（X 趋势行、卡片、无语义段落的站点）。
-  doc.querySelectorAll('div, span').forEach((el) => {
+  root.querySelectorAll('div, span').forEach((el) => {
     if (seen.has(el) || isExcluded(el)) return;
     if (el.closest(BLOCK_SELECTOR)) return;
     if (el.children.length && hasBlockChild(el)) return;
@@ -247,6 +262,7 @@ export function collectUnits(doc = document) {
     if (el.closest('a, button, [role="button"], [role="link"]')) { push(el, 'inline'); return; }
     push(el, 'block');
   });
+  }
   return units;
 }
 
@@ -306,6 +322,10 @@ export function renderBlockUnit(unit, translated, mode) {
   const out = document.createElement(el.tagName);
   out.setAttribute('data-nexora-tr', '');
   out.className = el.className || '';
+  // 被 slot 分发的元素（如 Reddit 正文容器）：克隆不带 slot 就不会被
+  // 投影显示，译文等于没出现——这是「翻了但看不见」的一类根源。
+  const slotName = el.getAttribute && el.getAttribute('slot');
+  if (slotName) out.setAttribute('slot', slotName);
   out.setAttribute('dir', 'auto');
   // 颜色取真正承载文字的后代（X 上容器的 color 是浅色主题墨色，深色页会消失），
   // 再与有效背景验对比度，不合格换可读兜底色。
@@ -381,18 +401,20 @@ export function getTranslateStats() { return { blocked: pageState.blocked, activ
 export function restorePage(doc = (typeof document !== 'undefined' ? document : null)) {
   if (!doc) return { restored: 0 };
   let n = 0;
-  doc.querySelectorAll('[data-nexora-tr]').forEach((el) => { el.remove(); n += 1; });
-  doc.querySelectorAll('[data-nexora-repl]').forEach((el) => {
-    const orig = inlineOriginals.get(el);
-    if (orig !== undefined) { el.innerHTML = orig; n += 1; }
-    el.removeAttribute('data-nexora-repl');
-  });
-  doc.querySelectorAll('[data-nexora-orig], [data-nexora-blocked-orig]').forEach((el) => {
-    el.style.removeProperty('display');
-    el.removeAttribute('data-nexora-orig');
-    el.removeAttribute('data-nexora-blocked-orig');
-  });
-  doc.querySelectorAll('[data-nexora-blocked]').forEach((el) => { el.remove(); n += 1; });
+  for (const root of allRoots(doc)) {
+    root.querySelectorAll('[data-nexora-tr]').forEach((el) => { el.remove(); n += 1; });
+    root.querySelectorAll('[data-nexora-repl]').forEach((el) => {
+      const orig = inlineOriginals.get(el);
+      if (orig !== undefined) { el.innerHTML = orig; n += 1; }
+      el.removeAttribute('data-nexora-repl');
+    });
+    root.querySelectorAll('[data-nexora-orig], [data-nexora-blocked-orig]').forEach((el) => {
+      el.style.removeProperty('display');
+      el.removeAttribute('data-nexora-orig');
+      el.removeAttribute('data-nexora-blocked-orig');
+    });
+    root.querySelectorAll('[data-nexora-blocked]').forEach((el) => { el.remove(); n += 1; });
+  }
   processedEls = new WeakSet();
   pageState.active = false;
   pageState.blocked = 0;
@@ -505,11 +527,23 @@ const autoState = { on: false, observer: null, timer: null, running: false };
 
 export function isAutoActive() { return autoState.on; }
 
+let observedRoots = new WeakSet();
+
+function observeAllRoots(doc) {
+  if (!autoState.observer) return;
+  for (const r of allRoots(doc)) {
+    if (observedRoots.has(r)) continue;
+    observedRoots.add(r);
+    try { autoState.observer.observe(r === doc ? doc.documentElement : r, { childList: true, subtree: true }); } catch { /* ignore */ }
+  }
+}
+
 function scheduleAutoPass(settings, doc) {
   if (!autoState.on || autoState.running || autoState.timer) return;
   autoState.timer = setTimeout(async () => {
     autoState.timer = null;
     if (!autoState.on || autoState.running) return;
+    observeAllRoots(doc); // 新挂载的组件可能带来新的 shadow 树
     autoState.running = true;
     try { await translatePage(settings, doc, { incremental: true }); }
     catch (e) { console.warn('[Nexora] auto translate pass failed', e); }
@@ -525,7 +559,7 @@ export async function startAutoTranslate(settings, doc = (typeof document !== 'u
   autoState.on = true;
   try {
     autoState.observer = new MutationObserver(() => scheduleAutoPass(settings, doc));
-    autoState.observer.observe(doc.documentElement, { childList: true, subtree: true });
+    observeAllRoots(doc);
   } catch (e) { console.warn('[Nexora] auto translate observer failed', e); }
   return first;
 }
@@ -533,6 +567,7 @@ export async function startAutoTranslate(settings, doc = (typeof document !== 'u
 export function stopAutoTranslate(doc = (typeof document !== 'undefined' ? document : null)) {
   autoState.on = false;
   if (autoState.observer) { try { autoState.observer.disconnect(); } catch { /* ignore */ } autoState.observer = null; }
+  observedRoots = new WeakSet();
   if (autoState.timer) { clearTimeout(autoState.timer); autoState.timer = null; }
   return restorePage(doc);
 }

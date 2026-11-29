@@ -41,8 +41,6 @@ async function sendAction(action) {
 
 // ---------- 本页 ----------
 
-let lastSummary = null; // { summary, title }
-
 async function runAction(action) {
   setStatus('处理中…');
   try {
@@ -51,14 +49,6 @@ async function runAction(action) {
       if (data && data.toggled === 'off') setStatus('本站自动翻译关了，页面已还原，这个站以后不再自动翻');
       else if (data) setStatus(`本站自动翻译开了：先翻 ${data.translated}/${data.total} 段，往下刷、切页出现的新内容会自动翻${data.capped ? '（内容很多，靠后的滚动到再翻）' : ''}`);
       refreshTranslateState();
-    } else if (action === 'summarize' && data && data.summary) {
-      const tab = await activeTab();
-      lastSummary = { summary: data.summary, title: (tab && tab.title) || '全文总结' };
-      $('summary-body').textContent = data.summary + (data.complete ? '' : '\n\n（注：本页正文没能完整提取，这份总结可能不全）');
-      $('summary-card').hidden = false;
-      setStatus('总结好了，在上面这块里看，也能下载为 MD');
-    } else if (action === 'save-md' && data) {
-      setStatus(`已下载 ${data.filename}（${data.kind === 'selection' ? '选中文字' : '整页'}）`);
     } else if (action === 'pick-hide') setStatus('在页面上点一下要藏的东西就行，点错了去设置里删规则');
     else if (action === 'snapshot') setStatus('截好了，已存到下载文件夹');
     else setStatus('好了');
@@ -226,16 +216,6 @@ document.querySelectorAll('[data-action]').forEach((btn) => {
 });
 $('open-options').addEventListener('click', () => chrome.runtime.openOptionsPage());
 $('btn-manage-providers').addEventListener('click', () => chrome.runtime.openOptionsPage());
-$('summary-download').addEventListener('click', () => {
-  if (!lastSummary) return;
-  const safe = lastSummary.title.replace(/[\\/:*?"<>|\n\r]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || '全文总结';
-  const url = URL.createObjectURL(new Blob([`# ${lastSummary.title}\n\n${lastSummary.summary}\n`], { type: 'text/markdown' }));
-  const a = document.createElement('a');
-  a.href = url; a.download = `${safe}-总结.md`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
-  setStatus('总结已下载为 MD');
-});
 
 refreshHidden();
 renderTranslatePanel();

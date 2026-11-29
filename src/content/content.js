@@ -159,24 +159,6 @@
           case 'translate':
           case 'translate-toggle':
             return { ok: true, data: await toggleSiteAuto() };
-          case 'summarize': {
-            var a = await load('src/features/ai/ai.js');
-            return { ok: true, data: await a.summarizeCurrentPage(settings) };
-          }
-          case 'save-md': {
-            // 整页或选段直接存成 MD 下载（不经 Obsidian，v0.1.17 起）。
-            var xp = await load('src/features/ai/export.js');
-            var selText = '';
-            try { selText = String(document.getSelection() || '').trim(); } catch (e) { /* ignore */ }
-            if (selText) {
-              var mdSel = '# ' + (document.title || '选段') + '\n\n> Source: ' + location.href + '\n\n' + selText + '\n';
-              var rSel = xp.downloadText(xp.safeName(document.title) + '-选段.md', mdSel, 'text/markdown');
-              return { ok: true, data: { filename: rSel.filename, kind: 'selection' } };
-            }
-            var ex = await load('src/features/ai/extractor.js');
-            var rPage = xp.exportAsMarkdown(ex.extractFromDocument(document, location.href));
-            return { ok: true, data: { filename: rPage.filename, kind: 'page' } };
-          }
           case 'translate-input':
             return { ok: true, data: await translateInput(settings) };
           case 'translate-state': {

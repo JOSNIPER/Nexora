@@ -18,6 +18,7 @@ function addMedia(tabId, resources) {
 // 用真实窗口（不用 action popup）：开关确定、尺寸固定。窗口 id 存
 // storage.session，关窗时自动清。
 const FLOAT_WIN_KEY = 'nexoraFloatWinId';
+const FLOAT_BOUNDS_KEY = 'nexoraFloatBounds';
 
 async function toggleFloatWindow() {
   try {
@@ -27,10 +28,15 @@ async function toggleFloatWindow() {
       await chrome.storage.session.remove(FLOAT_WIN_KEY);
       try { await chrome.windows.remove(wid); return; } catch { /* 已不在：往下重新打开 */ }
     }
-    const win = await chrome.windows.create({
-      url: chrome.runtime.getURL('src/ui/popup.html'),
-      type: 'popup', width: 400, height: 660, focused: true,
-    });
+    // 位置记忆：按上次关闭时的位置和大小重开（bounds 在窗口移动/缩放时
+    // 由 onBoundsChanged 持续保存）。
+    const saved = await chrome.storage.local.get(FLOAT_BOUNDS_KEY);
+    const b = saved[FLOAT_BOUNDS_KEY];
+    const opts = { url: chrome.runtime.getURL('src/ui/popup.html'), type: 'popup', width: 400, height: 660, focused: true };
+    if (b && [b.left, b.top, b.width, b.height].every((n) => Number.isFinite(n))) {
+      Object.assign(opts, { left: b.left, top: b.top, width: b.width, height: b.height });
+    }
+    const win = await chrome.windows.create(opts);
     if (win && win.id) await chrome.storage.session.set({ [FLOAT_WIN_KEY]: win.id });
   } catch (err) { console.warn('[Nexora] float window toggle failed', err); }
 }
@@ -69,6 +75,14 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
 
   try {
     chrome.action.onClicked.addListener(() => { toggleFloatWindow(); });
+    chrome.windows.onBoundsChanged.addListener(async (win) => {
+      try {
+        const data = await chrome.storage.session.get(FLOAT_WIN_KEY);
+        if (data[FLOAT_WIN_KEY] === win.id) {
+          await chrome.storage.local.set({ [FLOAT_BOUNDS_KEY]: { left: win.left, top: win.top, width: win.width, height: win.height } });
+        }
+      } catch { /* ignore */ }
+    });
     chrome.windows.onRemoved.addListener(async (wid) => {
       try {
         const data = await chrome.storage.session.get(FLOAT_WIN_KEY);
@@ -78,8 +92,6 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
     chrome.runtime.onInstalled.addListener(() => {
       try {
         chrome.contextMenus.create({ id: 'nexora-translate', title: 'Nexora: Translate page', contexts: ['page'] });
-        chrome.contextMenus.create({ id: 'nexora-summarize', title: 'Nexora: Summarize page', contexts: ['page'] });
-        chrome.contextMenus.create({ id: 'nexora-clip', title: 'Nexora: Save as Markdown', contexts: ['page'] });
         chrome.contextMenus.create({ id: 'nexora-hide', title: 'Nexora: Hide element', contexts: ['page'] });
         chrome.contextMenus.create({ id: 'nexora-translate-input', title: 'Nexora: Translate this input', contexts: ['editable'] });
       } catch (err) { console.warn('[Nexora] contextMenus setup failed', err); }
@@ -87,7 +99,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
     chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       try {
         if (!tab || !tab.id) return;
-        const action = { 'nexora-translate': 'translate', 'nexora-summarize': 'summarize', 'nexora-clip': 'save-md', 'nexora-hide': 'pick-hide', 'nexora-translate-input': 'translate-input' }[info.menuItemId];
+        const action = { 'nexora-translate': 'translate', 'nexora-hide': 'pick-hide', 'nexora-translate-input': 'translate-input' }[info.menuItemId];
         if (action) await chrome.tabs.sendMessage(tab.id, { type: 'nexora/action', action });
       } catch (err) { console.warn('[Nexora] context menu action failed', err); }
     });

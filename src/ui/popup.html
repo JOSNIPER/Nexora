@@ -35,20 +35,10 @@
           <button class="tgl-pill" id="site-toggle" type="button" aria-pressed="false">关</button>
         </div>
         <div class="grid2">
-          <button class="btn btn-block" data-action="summarize" type="button">总结全文</button>
           <button class="btn btn-block" data-action="snapshot" type="button">截取视频帧</button>
+          <button class="btn btn-block" data-action="pick-hide" type="button">点选隐藏元素</button>
         </div>
-        <button class="btn btn-block" data-action="save-md" type="button">保存为 MD</button>
-        <button class="btn btn-block" data-action="pick-hide" type="button">点选隐藏元素</button>
-        <p class="hint">翻译和总结会把本页正文发给所选引擎；保存为 MD 直接下载文件，有选中文字时只存选段。</p>
-      </div>
-
-      <div class="card" id="summary-card" hidden>
-        <div class="card-head">
-          <h2>全文总结</h2>
-          <button class="mini" id="summary-download" type="button">下载 MD</button>
-        </div>
-        <div class="summary-body" id="summary-body"></div>
+        <p class="hint">翻译会把本页正文发给所选引擎；截图按视频原始分辨率保存。</p>
       </div>
 
     </section>
@@ -86,7 +76,7 @@
           </div>
         </div>
         <div class="row">
-          <div><div class="row-title">目标语言</div><div class="row-sub">总结全文也用这个语言</div></div>
+          <div><div class="row-title">目标语言</div><div class="row-sub">译文的目标语言</div></div>
           <select class="input tr-select" id="sel-target">
             <option value="zh-CN">简体中文</option>
             <option value="en">English</option>
@@ -122,7 +112,7 @@
           <button class="mini" id="btn-manage-providers" type="button">管理</button>
         </div>
         <div id="provider-list"></div>
-        <p class="hint">第一个是首选，挂了自动用下一个。总结全文也用这份名单。</p>
+        <p class="hint">第一个是首选，挂了自动用下一个。</p>
       </div>
     </section>
 
