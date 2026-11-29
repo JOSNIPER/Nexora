@@ -93,6 +93,27 @@ export function translationHost(node) {
   return { container: parent, after: null };
 }
 
+/**
+ * Where should a bilingual translation go?
+ * Block insertion inside flex rows / tab bars / bylines is what wrecked
+ * layouts on X: every label became its own row. Rule:
+ *  - text directly in a block element -> block below it (paragraphs, posts)
+ *  - text inside inline elements whose block container is flex/grid -> inline
+ *  - short inline UI strings (nav, buttons, tabs) -> inline
+ *  - long text inside inline elements in a plain block -> block after them
+ */
+export function chooseInsertMode({ hasInlineTop = false, containerDisplay = '', textLength = 0 } = {}) {
+  if (!hasInlineTop) return 'block';
+  const d = String(containerDisplay || '');
+  if (d === 'flex' || d === 'inline-flex' || d === 'grid' || d === 'inline-grid') return 'inline';
+  if (textLength <= 30) return 'inline';
+  return 'block';
+}
+
+function containerDisplayOf(el) {
+  try { return getComputedStyle(el).display || ''; } catch { return ''; }
+}
+
 export function applyTranslation(node, translated, mode) {
   const parent = node && node.parentElement;
   if (!parent) return false;
@@ -107,7 +128,19 @@ export function applyTranslation(node, translated, mode) {
   place.container.setAttribute('data-nexora-translated', '');
   const span = document.createElement('span');
   span.setAttribute('data-nexora-translation', '');
-  span.style.cssText = 'display:block;color:#66625A;font-size:.92em;line-height:1.5;border-left:3px solid #FFD23F;padding-left:8px;margin-top:2px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif';
+  const insertMode = chooseInsertMode({
+    hasInlineTop: Boolean(place.after),
+    containerDisplay: containerDisplayOf(place.container),
+    textLength: (node.nodeValue || '').trim().length,
+  });
+  if (insertMode === 'inline' && place.after) {
+    // Append inside the inline element itself: same line, muted, no box.
+    span.style.cssText = 'color:#66625A;font-size:.9em;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif';
+    span.textContent = ` ${translated}`;
+    place.after.appendChild(span);
+    return true;
+  }
+  span.style.cssText = 'display:block;color:#66625A;font-size:.92em;line-height:1.5;margin-top:2px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif';
   span.textContent = translated;
   if (place.after && place.after.parentElement === place.container) {
     place.container.insertBefore(span, place.after.nextSibling);

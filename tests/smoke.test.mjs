@@ -6,7 +6,7 @@ import { blocksToMarkdown, blocksToHtml } from '../src/features/ai/export.js';
 import { generateSelector, isSafeSelector } from '../src/features/hider/hider.js';
 import { nextRate, toggleRate, clampRate, shouldIgnoreKeyEvent } from '../src/features/video/speed.js';
 import { classifyResource, dedupeResources } from '../src/features/media/sniffer.js';
-import { shouldSkipNode } from '../src/features/translate/translate.js';
+import { shouldSkipNode, chooseInsertMode } from '../src/features/translate/translate.js';
 import { DEFAULT_SETTINGS, mergeSettings, migrateSettings } from '../src/core/settings.js';
 
 test('extractor: HTML -> structure keeps headings, paragraphs and list items', () => {
@@ -99,6 +99,13 @@ test('translate: skip rules', () => {
   assert.equal(shouldSkipNode({ tagName: 'P', text: '   ' }), true);
   assert.equal(shouldSkipNode({ tagName: 'P', text: 'hi', alreadyTranslated: true }), true);
   assert.equal(shouldSkipNode({ tagName: 'SPAN', text: '译文', inTranslation: true }), true);
+});
+
+test('translate: insertion mode keeps flex/inline UI on one line', () => {
+  assert.equal(chooseInsertMode({ hasInlineTop: false, containerDisplay: 'block', textLength: 80 }), 'block');
+  assert.equal(chooseInsertMode({ hasInlineTop: true, containerDisplay: 'flex', textLength: 80 }), 'inline');
+  assert.equal(chooseInsertMode({ hasInlineTop: true, containerDisplay: 'block', textLength: 4 }), 'inline');
+  assert.equal(chooseInsertMode({ hasInlineTop: true, containerDisplay: 'block', textLength: 120 }), 'block');
 });
 
 test('settings: defaults and deep merge', () => {
