@@ -35,15 +35,21 @@
 
 <section id="panel-page" class="tabpanel" role="tabpanel" aria-label="当前页操作">
   <div class="card actions-card">
-    <button class="btn-primary action-main" data-action="translate" type="button">翻译此页</button>
+    <button class="btn-primary action-main" data-action="translate" type="button">翻译此页 <span id="tr-state" class="tr-state off">本站未开启</span></button>
     <div class="action-grid">
       <button class="btn-ghost" data-action="summarize" type="button">总结全文</button>
       <button class="btn-ghost" data-action="snapshot" type="button">截取视频帧</button>
       <button class="btn-ghost" data-action="clip-md" type="button">剪藏为 MD</button>
-      <button class="btn-ghost" data-action="clip-html" type="button">剪藏为 HTML</button>
       <button class="btn-ghost" data-action="pick-hide" type="button">点选隐藏元素</button>
     </div>
     <p class="hint">翻译和总结会把本页正文发给你的翻译服务；剪藏只存到本地下载。</p>
+  </div>
+  <div class="card summary-card hidden" id="summary-card">
+    <div class="media-head">
+      <span class="row-title">全文总结</span>
+      <button id="summary-close" class="mini-btn" type="button">收起</button>
+    </div>
+    <div id="summary-text" class="summary-text"></div>
   </div>
   <div class="card media-card">
     <div class="media-head">

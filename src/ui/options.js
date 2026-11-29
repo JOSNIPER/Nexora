@@ -19,7 +19,7 @@ const setSettings = (patch) => send('nexora/settings/set', patch);
 const FEATURES = [
   { key: 'translate', label: '网页翻译', desc: '对照或覆盖显示译文，代码块和输入框不会被翻' },
   { key: 'aiSummary', label: 'AI 总结', desc: '把全文提出来，提炼要点和结论' },
-  { key: 'clip', label: '网页剪藏', desc: '把正文存成 HTML / Markdown 文件到本地' },
+  { key: 'clip', label: '网页剪藏', desc: '把正文存成 Markdown 文件到本地，文件名就是页面标题' },
   { key: 'videoSpeed', label: '视频倍速', desc: '用快捷键调速，在输入框里打字时不触发' },
   { key: 'videoSnapshot', label: '视频截图', desc: '按视频原始分辨率存一帧，截不了会说明原因' },
   { key: 'hider', label: '元素隐藏', desc: '点哪藏哪，规则按网站分别保存' },
@@ -62,6 +62,7 @@ async function init() {
     providersState = (s.translate.providers || []).map((x) => ({ ...x }));
     renderProviders(null);
     document.getElementById('target-lang').value = s.translate.targetLang || 'zh-CN';
+    document.getElementById('toggle-key').value = String(s.translate.toggleKey || 'f').toUpperCase();
     currentMode = s.translate.mode || 'bilingual';
     renderModeSeg();
     document.getElementById('key-dec').value = String(s.videoSpeed.keys.decrease || '').toUpperCase();
@@ -118,6 +119,20 @@ function renderProviders(openId) {
       try { await persistProviders(); renderProviders(null); setStatus('顺序存好了，排第一的先用'); }
       catch (err) { setStatus(String(err.message || err), true); }
     }, idx >= providersState.length - 1));
+    head.appendChild(mkBtn('测试', async (ev) => {
+      const btn = ev.currentTarget;
+      btn.disabled = true;
+      setStatus(`正在测「${prov.name || '未命名服务'}」…`);
+      const t0 = performance.now();
+      try {
+        const m = await import(chrome.runtime.getURL('src/features/translate/providers.js'));
+        const text = await m.callChatModel(prov, [{ role: 'user', content: 'Reply with exactly: OK' }]);
+        setStatus(`「${prov.name || '未命名服务'}」通了（${Math.round(performance.now() - t0)} ms，模型回了：${String(text).trim().slice(0, 40)}）`);
+      } catch (err) {
+        setStatus(`「${prov.name || '未命名服务'}」没通：${String((err && err.message) || err)}`, true);
+      }
+      btn.disabled = false;
+    }));
     head.appendChild(mkBtn(openId === prov.id ? '收起' : '编辑', () => renderProviders(openId === prov.id ? null : prov.id)));
     head.appendChild(mkBtn('删除', async () => {
       providersState.splice(idx, 1);
@@ -194,6 +209,12 @@ document.getElementById('p-add').addEventListener('click', () => {
   const prov = { id: `provider-${Date.now()}`, name: '', baseURL: '', model: '', apiKey: '' };
   providersState.push(prov);
   renderProviders(prov.id);
+});
+document.getElementById('toggle-key').addEventListener('change', async (e) => {
+  const v = e.target.value.trim().toLowerCase();
+  e.target.value = (v || 'f').toUpperCase();
+  try { await setSettings({ translate: { toggleKey: v || 'f' } }); setStatus('快捷键存好了，刷新网页后生效'); }
+  catch (err) { setStatus(String(err.message || err), true); }
 });
 document.getElementById('target-lang').addEventListener('change', async (e) => {
   try { await setSettings({ translate: { targetLang: e.target.value } }); setStatus('存好了'); }

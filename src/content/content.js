@@ -18,6 +18,28 @@
     return chrome.runtime.sendMessage({ type: type, payload: payload || {} });
   }
 
+  // Per-site translation toggle, shared by the popup button, Alt+F and
+  // the user-defined shortcut key: ON remembers this hostname and keeps
+  // translating new content; OFF forgets it and restores the page.
+  async function toggleSiteAuto() {
+    var settingsRes = await send('nexora/settings/get');
+    var settings = settingsRes && settingsRes.ok ? settingsRes.data : {};
+    var tt = await load('src/features/translate/translate.js');
+    var host = location.hostname;
+    var sites = ((settings.translate || {}).autoSites || []).slice();
+    if (tt.isAutoActive()) {
+      var offRes = tt.stopAutoTranslate();
+      await send('nexora/settings/set', { translate: { autoSites: sites.filter(function (h) { return h !== host; }) } });
+      return { toggled: 'off', site: host, restored: offRes.restored };
+    }
+    var onRes = await tt.startAutoTranslate(settings);
+    if (sites.indexOf(host) < 0) {
+      sites.push(host);
+      await send('nexora/settings/set', { translate: { autoSites: sites } });
+    }
+    return { toggled: 'on', site: host, translated: onRes.translated, total: onRes.total, capped: onRes.capped };
+  }
+
   async function init() {
     var settings;
     try {
@@ -42,6 +64,20 @@
             console.warn('[Nexora] auto translate start failed', e);
           });
         }
+        // User-defined shortcut (Alt + key, default Alt+F; the manifest
+        // command covers the default too). Typing in inputs never triggers.
+        document.addEventListener('keydown', function (e) {
+          try {
+            if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+            var want = String((settings.translate && settings.translate.toggleKey) || 'f').toLowerCase();
+            if (!want || String(e.key || '').toLowerCase() !== want) return;
+            var t = e.target;
+            var tag = t && t.tagName ? String(t.tagName).toUpperCase() : '';
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || (t && t.isContentEditable)) return;
+            e.preventDefault();
+            toggleSiteAuto().catch(function (err) { console.warn('[Nexora] shortcut toggle failed', err); });
+          } catch (err) { /* isolated */ }
+        });
       } catch (e) { console.warn('[Nexora] translate init failed', e); }
     }
     if (enabled('aiSummary')) {
@@ -106,23 +142,7 @@
         switch (message.action) {
           case 'translate':
           case 'translate-toggle': {
-            // Toggling translation is per-site: ON remembers this hostname
-            // and keeps translating new content; OFF forgets it and
-            // restores the page.
-            var tt = await load('src/features/translate/translate.js');
-            var host = location.hostname;
-            var sites = ((settings.translate || {}).autoSites || []).slice();
-            if (tt.isAutoActive()) {
-              var offRes = tt.stopAutoTranslate();
-              await send('nexora/settings/set', { translate: { autoSites: sites.filter(function (h) { return h !== host; }) } });
-              return { ok: true, data: { toggled: 'off', site: host, restored: offRes.restored } };
-            }
-            var onRes = await tt.startAutoTranslate(settings);
-            if (sites.indexOf(host) < 0) {
-              sites.push(host);
-              await send('nexora/settings/set', { translate: { autoSites: sites } });
-            }
-            return { ok: true, data: { toggled: 'on', site: host, translated: onRes.translated, total: onRes.total, capped: onRes.capped } };
+            return { ok: true, data: await toggleSiteAuto() };
           }
           case 'download-mp4': {
             if (!message.url) return { ok: false, error: '缺少流地址' };
@@ -133,12 +153,19 @@
             var a = await load('src/features/ai/ai.js');
             return { ok: true, data: await a.summarizeCurrentPage(settings) };
           }
-          case 'clip-html':
           case 'clip-md': {
             var ex = await load('src/features/ai/extractor.js');
             var exp = await load('src/features/ai/export.js');
             var article = ex.extractFromDocument(document, location.href);
-            return { ok: true, data: message.action === 'clip-md' ? exp.exportAsMarkdown(article) : exp.exportAsHtml(article) };
+            // The clip file is named after the page: the tab's own title
+            // wins over whatever heading the extractor picked.
+            if (document.title) article.title = document.title;
+            return { ok: true, data: exp.exportAsMarkdown(article) };
+          }
+          case 'translate-state': {
+            var ts = await load('src/features/translate/translate.js');
+            var listed = (((settings.translate || {}).autoSites || []).indexOf(location.hostname) >= 0);
+            return { ok: true, data: { on: Boolean(ts.isAutoActive() || listed), site: location.hostname } };
           }
           case 'snapshot': {
             var s = await load('src/features/video/snapshot.js');

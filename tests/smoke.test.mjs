@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { extractFromHtml } from '../src/features/ai/extractor.js';
-import { blocksToMarkdown, blocksToHtml } from '../src/features/ai/export.js';
+import { blocksToMarkdown } from '../src/features/ai/export.js';
 import { generateSelector, isSafeSelector } from '../src/features/hider/hider.js';
 import { nextRate, toggleRate, clampRate, shouldIgnoreKeyEvent } from '../src/features/video/speed.js';
 import { classifyResource, dedupeResources } from '../src/features/media/sniffer.js';
-import { shouldSkipNode, needsTranslation, skeletonKey } from '../src/features/translate/translate.js';
+import { shouldSkipNode, needsTranslation, skeletonKey, stripTokenLiterals, dropStrayTokens } from '../src/features/translate/translate.js';
 import { parseBatchResponse, buildBatchUserMsg, stripLeak, callWithFailover, orderedProviders } from '../src/features/translate/providers.js';
 import { parsePlaylist } from '../src/features/media/hls.js';
 import { DEFAULT_SETTINGS, mergeSettings, migrateSettings } from '../src/core/settings.js';
@@ -45,8 +45,6 @@ test('export: blocks -> Markdown', () => {
   assert.match(md, /^- Item one/m);
   assert.match(md, /!\[pic\]\(https:\/\/example\.com\/x\.png\)/);
   assert.match(md, /\| a \| b \|/);
-  const html = blocksToHtml([{ type: 'paragraph', text: '<b>not bold</b>' }], { title: 'T' });
-  assert.match(html, /&lt;b&gt;not bold&lt;\/b&gt;/);
 });
 
 test('hider: selector generation from descriptor', () => {
@@ -145,6 +143,13 @@ test('providers: batch protocol hardening (flip-for-x prompts)', () => {
   assert.match(msg, /Header first: "@@0 OK"\. Then unit 0 in Simplified Chinese\./);
 });
 
+test('translate: token literals never survive to the reader', () => {
+  assert.equal(stripTokenLiterals('[[L0]][[L1]]已关注 [[L12]] 正文'), '已关注  正文');
+  assert.equal(stripTokenLiterals('no tokens here'), 'no tokens here');
+  assert.equal(dropStrayTokens('a [[L0]] b [[L2]] c', 1), 'a [[L0]] b  c');
+  assert.equal(dropStrayTokens('a [[L0]] b [[L1]] c', 2), 'a [[L0]] b [[L1]] c');
+});
+
 test('hls: playlist parsing (master / fmp4 / ts / encrypted / live)', () => {
   const master = parsePlaylist('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nlow.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2400000\nhi.m3u8\n', 'https://cdn.example.com/root/main.m3u8');
   assert.equal(master.isMaster, true);
@@ -179,6 +184,7 @@ test('settings: defaults and deep merge', () => {
   assert.equal(merged.translate.targetLang, 'en');
   assert.equal(merged.translate.mode, 'bilingual');
   assert.deepEqual(DEFAULT_SETTINGS.translate.autoSites, []);
+  assert.equal(DEFAULT_SETTINGS.translate.toggleKey, 'f');
   const withSite = mergeSettings(structuredClone(DEFAULT_SETTINGS), { translate: { autoSites: ['x.com'] } });
   assert.deepEqual(withSite.translate.autoSites, ['x.com']);
 });

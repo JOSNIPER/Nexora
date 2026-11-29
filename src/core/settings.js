@@ -16,6 +16,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     sourceLang: 'auto',
     mode: 'bilingual', // 'bilingual' (对照) | 'replace' (覆盖)
     autoSites: [], // hostnames where translation stays on: new content auto-translates
+    toggleKey: 'f', // Alt + this key toggles translation for the current site
     providers: [], // [{ id, name, baseURL, apiKey, model }]
     activeProviderId: '',
   },

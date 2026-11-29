@@ -1,9 +1,6 @@
-// Clipping export: HTML and Markdown are real downloadable implementations.
-// PDF / DOCX export is out of scope (removed 2026-11-29 by product decision).
-
-export function escapeHtml(s) {
-  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
+// Clipping export: Markdown only. The downloaded file is named after the
+// page title. HTML / PDF / DOCX export are out of scope (HTML removed
+// 2026-11-29 at the user's request; PDF/DOCX removed earlier).
 
 export function blocksToMarkdown(blocks, meta = {}) {
   const lines = [];
@@ -28,22 +25,6 @@ export function markdownFrontmatter(meta = {}) {
   return ['---', `title: "${esc(meta.title)}"`, `source: "${esc(meta.sourceUrl)}"`, `clipped: "${esc(meta.clippedAt || new Date().toISOString())}"`, '---', ''].join('\n');
 }
 
-export function blocksToHtml(blocks, meta = {}) {
-  const parts = [`<h1>${escapeHtml(meta.title || '')}</h1>`];
-  if (meta.sourceUrl) parts.push(`<p><a href="${escapeHtml(meta.sourceUrl)}">${escapeHtml(meta.sourceUrl)}</a></p>`);
-  for (const b of blocks || []) {
-    if (b.type === 'heading') parts.push(`<h${b.level || 2}>${escapeHtml(b.text)}</h${b.level || 2}>`);
-    else if (b.type === 'paragraph') parts.push(`<p>${escapeHtml(b.text)}</p>`);
-    else if (b.type === 'list-item') parts.push(`<ul><li>${escapeHtml(b.text)}</li></ul>`);
-    else if (b.type === 'image') parts.push(`<img src="${escapeHtml(b.src)}" alt="${escapeHtml(b.alt || '')}">`);
-    else if (b.type === 'link') parts.push(`<p><a href="${escapeHtml(b.href)}">${escapeHtml(b.text)}</a></p>`);
-    else if (b.type === 'table') {
-      parts.push('<table>' + (b.rows || []).map((r) => '<tr>' + r.map((c) => `<td>${escapeHtml(c)}</td>`).join('') + '</tr>').join('') + '</table>');
-    }
-  }
-  return `<!doctype html>\n<html><head><meta charset="utf-8"><title>${escapeHtml(meta.title || 'Nexora clip')}</title></head><body>\n${parts.join('\n')}\n</body></html>\n`;
-}
-
 /** Real download via Blob + anchor / chrome.downloads when available. Browser-only. */
 export function downloadText(filename, text, mime = 'text/plain') {
   if (typeof document === 'undefined') throw new Error('downloadText requires a browser document');
@@ -59,10 +40,6 @@ export function downloadText(filename, text, mime = 'text/plain') {
 export function exportAsMarkdown(article) {
   const md = markdownFrontmatter(article) + blocksToMarkdown(article.blocks, article);
   return downloadText(`${safeName(article.title)}.md`, md, 'text/markdown');
-}
-
-export function exportAsHtml(article) {
-  return downloadText(`${safeName(article.title)}.html`, blocksToHtml(article.blocks, article), 'text/html');
 }
 
 export function safeName(title) {

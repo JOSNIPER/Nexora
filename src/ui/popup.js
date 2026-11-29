@@ -2,9 +2,9 @@
 // Message protocol with background / content scripts is unchanged.
 
 const FEATURES = [
-  { key: 'translate', label: '网页翻译', desc: '对照或覆盖显示译文，Alt+F 快速开关，代码块和输入框不会被翻' },
+  { key: 'translate', label: '网页翻译', desc: '对照或覆盖显示译文，快捷键开关本站（默认 Alt+F，设置里可改），代码块和输入框不会被翻' },
   { key: 'aiSummary', label: 'AI 总结', desc: '把全文提出来，提炼要点和结论' },
-  { key: 'clip', label: '网页剪藏', desc: '把正文存成 HTML / Markdown 文件到本地' },
+  { key: 'clip', label: '网页剪藏', desc: '把正文存成 Markdown 文件到本地，文件名就是页面标题' },
   { key: 'videoSpeed', label: '视频倍速', desc: 'A 减速、D 加速、S 在 1 倍速和上次速度间切换' },
   { key: 'videoSnapshot', label: '视频截图', desc: '播放器右下角有截图按钮，也能在这里截，按原始分辨率存' },
   { key: 'hider', label: '元素隐藏', desc: '点哪藏哪，广告和弹窗不再挡住内容' },
@@ -91,7 +91,12 @@ async function runAction(action) {
     if (!res || !res.ok) throw new Error((res && res.error) || '这一步没做成');
     if (action === 'translate' && res.data && res.data.toggled === 'off') setStatus('本站自动翻译关了，页面已还原，这个站以后不再自动翻');
     else if (action === 'translate' && res.data) setStatus(`本站自动翻译开了：先翻 ${res.data.translated}/${res.data.total} 段，往下刷、切页出现的新内容会自动翻${res.data.capped ? '（内容很多，靠后的滚动到再翻）' : ''}`);
-    else if (action === 'summarize' && res.data && res.data.summary) setStatus(res.data.summary.slice(0, 600));
+    else if (action === 'summarize' && res.data && res.data.summary) {
+      const card = document.getElementById('summary-card');
+      document.getElementById('summary-text').textContent = res.data.summary + (res.data.complete ? '' : '\n\n（注：本页正文没能完整提取，这份总结可能不全）');
+      card.classList.remove('hidden');
+      setStatus('总结好了，在上面这块里看');
+    }
     else if (action === 'pick-hide') setStatus('在页面上点一下要藏的东西就行，点错了去设置里删规则');
     else setStatus('好了');
   } catch (err) {
@@ -188,10 +193,30 @@ document.querySelectorAll('.tab').forEach((tab) => {
   });
 });
 
+async function refreshTranslateState() {
+  try {
+    const tabId = await activeTabId();
+    if (!tabId) return;
+    const res = await chrome.tabs.sendMessage(tabId, { type: 'nexora/action', action: 'translate-state' });
+    const pill = document.getElementById('tr-state');
+    if (!pill) return;
+    const on = Boolean(res && res.ok && res.data && res.data.on);
+    pill.textContent = on ? '本站已开启' : '本站未开启';
+    pill.classList.toggle('off', !on);
+  } catch { /* content script not ready on this page */ }
+}
+
 document.querySelectorAll('[data-action]').forEach((btn) => {
-  btn.addEventListener('click', () => runAction(btn.dataset.action));
+  btn.addEventListener('click', async () => {
+    await runAction(btn.dataset.action);
+    if (btn.dataset.action === 'translate') refreshTranslateState();
+  });
+});
+document.getElementById('summary-close').addEventListener('click', () => {
+  document.getElementById('summary-card').classList.add('hidden');
 });
 document.getElementById('media-refresh').addEventListener('click', refreshMedia);
 document.getElementById('open-options').addEventListener('click', () => chrome.runtime.openOptionsPage());
 renderFeatures();
 refreshMedia();
+refreshTranslateState();

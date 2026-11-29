@@ -5,7 +5,7 @@
 import { extractFromDocument } from './extractor.js';
 import { usableProviders, callWithFailover } from '../translate/providers.js';
 
-export function chunkText(text, maxChars = 3000) {
+export function chunkText(text, maxChars = 6000) {
   const s = String(text || '');
   const chunks = [];
   for (let i = 0; i < s.length; i += maxChars) chunks.push(s.slice(i, i + maxChars));

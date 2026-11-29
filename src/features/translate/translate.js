@@ -187,6 +187,29 @@ function fillWithTokens(container, translated, links) {
   links.forEach((a, i) => { if (!used.has(i)) container.append(' ', a.cloneNode(true)); });
 }
 
+/** Remove any literal [[L<n>]] tokens from a string (pure, unit-tested). */
+export function stripTokenLiterals(text) {
+  return String(text || '').replace(/\[\[L\d+\]\]/g, '');
+}
+
+/** Drop tokens that point past the unit's real links (model-invented or stale). */
+export function dropStrayTokens(text, linkCount) {
+  return String(text || '').replace(/\[\[L(\d+)\]\]/g, (m, i) => (Number(i) < linkCount ? m : ''));
+}
+
+function scrubTokens(root) {
+  // Belt and braces: whatever path a translation took to the DOM, a raw
+  // [[L<n>]] token must never be what the reader sees.
+  try {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    for (const n of nodes) {
+      if (n.nodeValue && n.nodeValue.includes('[[L')) n.nodeValue = stripTokenLiterals(n.nodeValue);
+    }
+  } catch { /* isolated */ }
+}
+
 function renderBlockUnit(unit, translated, mode) {
   const el = unit.el;
   processedEls.add(el);
@@ -195,9 +218,13 @@ function renderBlockUnit(unit, translated, mode) {
   out.className = el.className || '';
   out.setAttribute('dir', 'auto');
   if (mode === 'bilingual') {
-    out.style.cssText = 'color:#66625A';
+    // The translation must read like body text: same color as the
+    // original element's own text, so it works on dark and light pages
+    // alike (a fixed gray disappeared into dark backgrounds).
+    try { out.style.color = getComputedStyle(el).color; } catch { /* inherit */ }
   }
   fillWithTokens(out, translated, unit.links);
+  scrubTokens(out);
   el.after(out);
   if (mode === 'replace') {
     el.setAttribute('data-nexora-orig', '');
@@ -210,11 +237,11 @@ function renderInlineUnit(unit, translated) {
   processedEls.add(unit.el);
   const span = document.createElement('span');
   span.setAttribute('data-nexora-inline', '');
-  span.style.cssText = 'color:#66625A;font-size:.9em';
-  const plain = String(translated).replace(/\[\[L\d+\]\]/g, (tok) => {
+  span.style.cssText = 'color:inherit;font-size:.9em';
+  const plain = stripTokenLiterals(String(translated).replace(/\[\[L\d+\]\]/g, (tok) => {
     const i = Number(tok.match(/\d+/)[0]);
     return unit.links[i] ? (unit.links[i].textContent || '') : '';
-  });
+  }));
   span.textContent = ` ${plain}`;
   unit.el.appendChild(span);
   return span;
@@ -251,7 +278,9 @@ export async function translatePage(settings, doc = (typeof document !== 'undefi
   const work = [];
   for (const u of rawUnits) {
     if (incremental && processedEls.has(u.el)) continue; // already translated
-    const { text, links } = extractUnit(u.el);
+    const extracted = extractUnit(u.el);
+    const links = extracted.links;
+    const text = dropStrayTokens(extracted.text, links.length);
     if (!text || text.length < 2) continue;
     const langAttr = (u.el.getAttribute('lang') || (u.el.closest('[lang]') || {}).lang || '');
     if (!needsTranslation(text, targetLang, langAttr)) continue;
