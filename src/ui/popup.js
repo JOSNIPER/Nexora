@@ -1,15 +1,6 @@
-// Nexora side panel: three tabs — 本页 (page actions + media),
-// 翻译服务 (engine, directions, providers), 功能开关 (feature switches).
+// Nexora 悬浮窗：两页签——本页（页面动作 + 媒体计数）、
+// 翻译服务（引擎/方向/供应商）。全部功能常开，没有功能开关。
 import { callChatModel } from '../features/translate/providers.js';
-
-const FEATURES = [
-  { key: 'translate', label: '网页翻译', desc: '对照或覆盖显示译文，快捷键开关本站（默认 Alt+F，设置里可改），代码块和输入框不会被翻' },
-  { key: 'aiSummary', label: 'AI 总结', desc: '把全文提出来，提炼要点和结论，还能下载为 MD' },
-  { key: 'videoSpeed', label: '视频倍速', desc: 'A 减速、D 加速、S 在 1 倍速和上次速度间切换' },
-  { key: 'videoSnapshot', label: '视频截图', desc: '播放器右下角有截图按钮，也能在这里截，按原始分辨率存' },
-  { key: 'hider', label: '元素隐藏', desc: '点哪藏哪，广告和弹窗不再挡住内容' },
-  { key: 'mediaSniffer', label: '媒体嗅探', desc: '找出本页的视频和音频，列出来给你下载' },
-];
 
 const LANG_LABEL = { 'zh-CN': '简体中文', en: '英文', ja: '日文', ko: '韩文' };
 const $ = (id) => document.getElementById(id);
@@ -28,64 +19,76 @@ async function setSettings(payload) {
   const res = await chrome.runtime.sendMessage({ type: 'nexora/settings/set', payload });
   if (!res || !res.ok) throw new Error((res && res.error) || '没存上');
 }
+
+// 悬浮窗是独立窗口：它操作的是普通浏览器窗口的活动标签，不是自己。
 async function activeTab() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  return tab || null;
+  const tabs = await chrome.tabs.query({ active: true });
+  for (const t of tabs) {
+    try {
+      const w = await chrome.windows.get(t.windowId);
+      if (w && w.type === 'normal') return t;
+    } catch { /* ignore */ }
+  }
+  return tabs[0] || null;
 }
-async function sendAction(action, extra = {}) {
+async function sendAction(action) {
   const tab = await activeTab();
   if (!tab || !tab.id) throw new Error('找不到当前标签页');
-  const res = await chrome.tabs.sendMessage(tab.id, { type: 'nexora/action', action, ...extra });
+  const res = await chrome.tabs.sendMessage(tab.id, { type: 'nexora/action', action });
   if (!res || !res.ok) throw new Error((res && res.error) || '这一步没做成');
   return res.data;
 }
 
-// ---------- feature switches ----------
+// ---------- 本页 ----------
 
-function updatePill(settings) {
-  const pill = $('run-state');
-  const anyOn = FEATURES.some(({ key }) => settings.features && settings.features[key]);
-  pill.textContent = anyOn ? '运行中' : '已停用';
-  pill.classList.toggle('off', !anyOn);
-}
+let lastSummary = null; // { summary, title }
 
-async function renderFeatures() {
-  const wrap = $('feature-list');
-  wrap.innerHTML = '';
+async function runAction(action) {
+  setStatus('处理中…');
   try {
-    const settings = await getSettings();
-    updatePill(settings);
-    for (const { key, label, desc } of FEATURES) {
-      const row = document.createElement('label');
-      row.className = 'row';
-      const text = document.createElement('span');
-      text.className = 'row-text';
-      const title = document.createElement('span'); title.className = 'row-title'; title.textContent = label;
-      const sub = document.createElement('span'); sub.className = 'row-desc'; sub.textContent = desc;
-      text.append(title, sub);
-      const tglWrap = document.createElement('span');
-      tglWrap.className = 'tgl-wrap';
-      const box = document.createElement('input');
-      box.type = 'checkbox'; box.className = 'tgl-input';
-      box.checked = Boolean(settings.features[key]);
-      const tgl = document.createElement('span'); tgl.className = 'tgl';
-      box.addEventListener('change', async () => {
-        try {
-          await setSettings({ features: { [key]: box.checked } });
-          updatePill(await getSettings());
-          setStatus(`${label}已${box.checked ? '打开' : '关掉'}，刷新网页后生效`);
-        } catch (err) { setStatus(String(err.message || err), true); }
-      });
-      tglWrap.append(box, tgl);
-      row.append(text, tglWrap);
-      wrap.appendChild(row);
-    }
-    renderHiddenCount(settings);
+    const data = await sendAction(action);
+    if (action === 'translate') {
+      if (data && data.toggled === 'off') setStatus('本站自动翻译关了，页面已还原，这个站以后不再自动翻');
+      else if (data) setStatus(`本站自动翻译开了：先翻 ${data.translated}/${data.total} 段，往下刷、切页出现的新内容会自动翻${data.capped ? '（内容很多，靠后的滚动到再翻）' : ''}`);
+      refreshTranslateState();
+    } else if (action === 'summarize' && data && data.summary) {
+      const tab = await activeTab();
+      lastSummary = { summary: data.summary, title: (tab && tab.title) || '全文总结' };
+      $('summary-body').textContent = data.summary + (data.complete ? '' : '\n\n（注：本页正文没能完整提取，这份总结可能不全）');
+      $('summary-card').hidden = false;
+      setStatus('总结好了，在上面这块里看，也能下载为 MD');
+    } else if (action === 'save-md' && data) {
+      setStatus(`已下载 ${data.filename}（${data.kind === 'selection' ? '选中文字' : '整页'}）`);
+    } else if (action === 'pick-hide') setStatus('在页面上点一下要藏的东西就行，点错了去设置里删规则');
+    else if (action === 'snapshot') setStatus('截好了，已存到下载文件夹');
+    else setStatus('好了');
   } catch (err) { setStatus(String(err.message || err), true); }
 }
 
-async function renderHiddenCount(settings) {
+async function refreshMedia() {
+  // 面板只显示计数（v0.1.17 起没有列表）：内容脚本扫描 + background
+  // webRequest 捕获两路合并。
   try {
+    let merged = [];
+    try {
+      const data = await sendAction('media-list');
+      if (data && Array.isArray(data.resources)) merged = data.resources;
+    } catch { /* background 那路可能还有 */ }
+    try {
+      const tab = await activeTab();
+      const res = await chrome.runtime.sendMessage({ type: 'nexora/media/list', tabId: tab && tab.id });
+      if (res && res.ok && res.data && Array.isArray(res.data.resources)) {
+        const seen = new Set(merged.map((r) => r.url));
+        merged = merged.concat(res.data.resources.filter((r) => !seen.has(r.url)));
+      }
+    } catch { /* 只用实时扫描 */ }
+    $('media-count').textContent = String(merged.length);
+  } catch { /* 计数尽力而为 */ }
+}
+
+async function refreshHidden() {
+  try {
+    const settings = await getSettings();
     const tab = await activeTab();
     const host = tab && tab.url ? new URL(tab.url).hostname : '';
     const rules = (settings.hider && settings.hider.rulesByDomain && settings.hider.rulesByDomain[host]) || [];
@@ -93,7 +96,7 @@ async function renderHiddenCount(settings) {
   } catch { /* best-effort */ }
 }
 
-// ---------- translate tab ----------
+// ---------- 翻译服务 ----------
 
 function segWire(id, current, onPick) {
   const seg = $(id);
@@ -129,15 +132,13 @@ async function renderTranslatePanel() {
     $('chk-block').onchange = async (e) => { await setSettings({ translate: { blockAbusive: e.target.checked } }); setStatus(e.target.checked ? '屏蔽谩骂开了（仅 AI 引擎），重新翻译后生效' : '屏蔽谩骂关了'); };
     $('sel-target').onchange = async (e) => { await setSettings({ translate: { targetLang: e.target.value } }); renderTranslatePanel(); setStatus('目标语言改了，重新翻译后生效'); };
     renderProviderList(settings);
-    updateSkipButton(settings);
+    updateSkipButton();
   } catch (err) { setStatus(String(err.message || err), true); }
 }
 
-function updateSkipButton(settings) {
+function updateSkipButton() {
   const btn = $('btn-skip-site');
-  const t = (settings && settings.translate) || {};
-  const listed = (t.skipSites || []).includes(trState.site);
-  btn.textContent = listed ? '移出名单' : '加入名单';
+  btn.textContent = trState.skipped ? '移出名单' : '加入名单';
   btn.onclick = async () => {
     try {
       const cur = await getSettings();
@@ -188,83 +189,38 @@ function renderProviderList(settings) {
   });
 }
 
-// ---------- page tab ----------
-
-let lastSummary = null; // { summary, title }
-
-async function runAction(action) {
-  setStatus('处理中…');
-  try {
-    const data = await sendAction(action);
-    if (action === 'translate') {
-      if (data && data.toggled === 'off') setStatus('本站自动翻译关了，页面已还原，这个站以后不再自动翻');
-      else if (data) setStatus(`本站自动翻译开了：先翻 ${data.translated}/${data.total} 段，往下刷、切页出现的新内容会自动翻${data.capped ? '（内容很多，靠后的滚动到再翻）' : ''}`);
-      refreshTranslateState();
-    } else if (action === 'summarize' && data && data.summary) {
-      const tab = await activeTab();
-      lastSummary = { summary: data.summary, title: (tab && tab.title) || '全文总结', complete: data.complete };
-      $('summary-body').textContent = data.summary + (data.complete ? '' : '\n\n（注：本页正文没能完整提取，这份总结可能不全）');
-      $('summary-card').hidden = false;
-      setStatus('总结好了，在上面这块里看，也能下载为 MD');
-    } else if (action === 'save-md' && data) {
-      setStatus(`已下载 ${data.filename}（${data.kind === 'selection' ? '选中文字' : '整页'}）`);
-    } else if (action === 'pick-hide') setStatus('在页面上点一下要藏的东西就行，点错了去设置里删规则');
-    else if (action === 'snapshot') setStatus('截好了，已存到下载文件夹');
-    else setStatus('好了');
-  } catch (err) { setStatus(String(err.message || err), true); }
-}
-
-function renderMediaList(resources) {
-  // The panel no longer lists media (removed v0.1.17 at the user's
-  // request); only the hero count remains. Downloads live on each
-  // video's own control bar and are handed to Mister Download Manager.
-  $('media-count').textContent = String((resources || []).length);
-}
-
-async function refreshMedia() {
-  try {
-    let merged = [];
-    try {
-      const data = await sendAction('media-list');
-      if (data && Array.isArray(data.resources)) merged = data.resources;
-    } catch { /* background list may still have data */ }
-    try {
-      const tab = await activeTab();
-      const res = await chrome.runtime.sendMessage({ type: 'nexora/media/list', tabId: tab && tab.id });
-      if (res && res.ok && res.data && Array.isArray(res.data.resources)) {
-        const seen = new Set(merged.map((r) => r.url));
-        merged = merged.concat(res.data.resources.filter((r) => !seen.has(r.url)));
-      }
-    } catch { /* keep live scan */ }
-    renderMediaList(merged);
-  } catch { /* count is best-effort */ }
-}
-
 async function refreshTranslateState() {
   try {
     const data = await sendAction('translate-state');
     trState = { on: Boolean(data && data.on), site: (data && data.site) || '', skipped: Boolean(data && data.skipped) };
-    const label = trState.skipped ? '本站不翻译' : (trState.on ? '本站已开启' : '本站未开启');
-    document.querySelectorAll('.tr-state').forEach((el) => { el.textContent = label; el.classList.toggle('off', !trState.on); });
-    document.querySelectorAll('.tr-state-text').forEach((el) => { el.textContent = label + (data && data.blocked ? `，已挡下谩骂 ${data.blocked} 条` : ''); });
-    const settings = await getSettings();
-    updateSkipButton(settings);
-  } catch { /* content script not ready on this page */ }
+    // 本站开关是胶囊按钮本体（面上写开/关），不是状态文字。
+    document.querySelectorAll('#site-toggle, #site-toggle-2').forEach((el) => {
+      el.textContent = trState.on ? '开' : '关';
+      el.classList.toggle('on', trState.on);
+      el.setAttribute('aria-pressed', String(trState.on));
+      el.title = trState.skipped ? '本站在不翻译名单里' : (trState.on ? '本站翻译已开启，点一下关闭' : '本站翻译未开启，点一下开启');
+    });
+    const bn = $('blocked-note');
+    if (bn) bn.textContent = data && data.blocked ? `，已挡下谩骂 ${data.blocked} 条` : '';
+    updateSkipButton();
+  } catch { /* 本页内容脚本还没就绪 */ }
 }
 
-// ---------- wiring ----------
+// ---------- 接线 ----------
 
 document.querySelectorAll('.tab').forEach((tab) => {
   tab.addEventListener('click', () => {
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t === tab));
     $('panel-page').hidden = tab.dataset.tab !== 'page';
     $('panel-translate').hidden = tab.dataset.tab !== 'translate';
-    $('panel-features').hidden = tab.dataset.tab !== 'features';
-    if (tab.dataset.tab === 'page') { refreshMedia(); }
+    if (tab.dataset.tab === 'page') refreshMedia();
     if (tab.dataset.tab === 'translate') { renderTranslatePanel(); refreshTranslateState(); }
   });
 });
 
+document.querySelectorAll('#site-toggle, #site-toggle-2').forEach((btn) => {
+  btn.addEventListener('click', () => runAction('translate'));
+});
 document.querySelectorAll('[data-action]').forEach((btn) => {
   btn.addEventListener('click', () => runAction(btn.dataset.action));
 });
@@ -273,8 +229,7 @@ $('btn-manage-providers').addEventListener('click', () => chrome.runtime.openOpt
 $('summary-download').addEventListener('click', () => {
   if (!lastSummary) return;
   const safe = lastSummary.title.replace(/[\\/:*?"<>|\n\r]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || '全文总结';
-  const md = `# ${lastSummary.title}\n\n${lastSummary.summary}\n`;
-  const url = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }));
+  const url = URL.createObjectURL(new Blob([`# ${lastSummary.title}\n\n${lastSummary.summary}\n`], { type: 'text/markdown' }));
   const a = document.createElement('a');
   a.href = url; a.download = `${safe}-总结.md`;
   a.click();
@@ -282,16 +237,14 @@ $('summary-download').addEventListener('click', () => {
   setStatus('总结已下载为 MD');
 });
 
-renderFeatures();
+refreshHidden();
 renderTranslatePanel();
 refreshMedia();
 refreshTranslateState();
 
-
-// The side panel stays open while the user browses: when the active tab
-// changes or finishes loading, re-read what belongs to the current page.
+// 悬浮窗开着时用户继续浏览：活动标签切换/加载完成时刷新本页数据。
 if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.onActivated) {
-  chrome.tabs.onActivated.addListener(() => { refreshMedia(); refreshTranslateState(); renderFeatures(); });
+  chrome.tabs.onActivated.addListener(() => { refreshMedia(); refreshTranslateState(); refreshHidden(); });
   chrome.tabs.onUpdated.addListener((_tabId, info) => {
     if (info && info.status === 'complete') { refreshMedia(); refreshTranslateState(); }
   });

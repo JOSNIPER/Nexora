@@ -1,35 +1,32 @@
 /*
- * Nexora content entry.
- * MV3 content_scripts cannot use static ESM imports, so this file is a plain
- * script (no import/export statements) that dynamically import()s extension
- * modules via chrome.runtime.getURL(). Those paths are declared in
- * web_accessible_resources. Each feature loads in its own try/catch and is
- * gated by its own settings switch, so failures stay isolated.
+ * Nexora 内容脚本入口。MV3 的 content_scripts 不能用静态 ESM import，
+ * 所以本文件是普通脚本（无 import/export），经 chrome.runtime.getURL()
+ * 动态 import() 扩展模块（路径已在 web_accessible_resources 声明）。
+ * 每个功能独立 try/catch 初始化，互不影响。
  */
 (function () {
   'use strict';
-  var api = { features: {} };
 
-  function load(path) {
-    return import(chrome.runtime.getURL(path));
-  }
+  var load = function (path) { return import(chrome.runtime.getURL(path)); };
+  var send = function (type, payload) { return chrome.runtime.sendMessage({ type: type, payload: payload || {} }); };
+  var getSettings = async function () {
+    var res = await send('nexora/settings/get');
+    return res && res.ok ? res.data : null;
+  };
 
-  function send(type, payload) {
-    return chrome.runtime.sendMessage({ type: type, payload: payload || {} });
-  }
+  var state = { hider: null, media: null, lastEditable: null };
 
-  // Per-site translation toggle, shared by the popup button, Alt+F and
-  // the user-defined shortcut key: ON remembers this hostname and keeps
-  // translating new content; OFF forgets it and restores the page.
+  // 本站翻译开关：面板按钮、Alt+F、自定义快捷键共用。开 = 记住本站域名并
+  // 持续翻译新内容；关 = 忘掉域名并还原页面。
   async function toggleSiteAuto() {
-    var settingsRes = await send('nexora/settings/get');
-    var settings = settingsRes && settingsRes.ok ? settingsRes.data : {};
+    var settings = (await getSettings()) || {};
     var tt = await load('src/features/translate/translate.js');
     var host = location.hostname;
-    if ((((settings.translate || {}).skipSites) || []).indexOf(host) >= 0) {
+    var tc = settings.translate || {};
+    if ((tc.skipSites || []).indexOf(host) >= 0) {
       throw new Error('这个站在你的「不翻译名单」里，先在面板的翻译服务里把它移出来');
     }
-    var sites = ((settings.translate || {}).autoSites || []).slice();
+    var sites = (tc.autoSites || []).slice();
     if (tt.isAutoActive()) {
       var offRes = tt.stopAutoTranslate();
       await send('nexora/settings/set', { translate: { autoSites: sites.filter(function (h) { return h !== host; }) } });
@@ -44,97 +41,65 @@
   }
 
   async function init() {
-    var settings;
-    try {
-      var res = await send('nexora/settings/get');
-      settings = res && res.ok ? res.data : null;
-    } catch (e) {
-      console.warn('[Nexora] settings load failed', e);
-    }
+    var settings = await getSettings();
     if (!settings) return;
-    var enabled = function (name) { return settings.features && settings.features[name]; };
 
-    if (enabled('translate')) {
-      try {
-        var m = await load('src/features/translate/translate.js');
-        api.features.translate = m.initTranslate(settings);
-        api.features.translateModule = m;
-        // Per-site auto translation: this hostname was switched on before,
-        // so start right away — new content keeps translating on its own.
-        // Sites on the never-translate list never start.
-        var autoSites = (settings.translate && settings.translate.autoSites) || [];
-        var skipSites = (settings.translate && settings.translate.skipSites) || [];
-        if (autoSites.indexOf(location.hostname) >= 0 && skipSites.indexOf(location.hostname) < 0) {
-          m.startAutoTranslate(settings).catch(function (e) {
-            console.warn('[Nexora] auto translate start failed', e);
-          });
-        }
-        // User-defined shortcut (Alt + key, default Alt+F; the manifest
-        // command covers the default too). Typing in inputs never triggers.
-        document.addEventListener('keydown', function (e) {
-          try {
-            if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-            var want = String((settings.translate && settings.translate.toggleKey) || 'f').toLowerCase();
-            if (!want || String(e.key || '').toLowerCase() !== want) return;
-            var t = e.target;
-            var tag = t && t.tagName ? String(t.tagName).toUpperCase() : '';
-            if (tag === 'INPUT' || tag === 'TEXTAREA' || (t && t.isContentEditable)) return;
-            e.preventDefault();
-            toggleSiteAuto().catch(function (err) { console.warn('[Nexora] shortcut toggle failed', err); });
-          } catch (err) { /* isolated */ }
-        });
-        // Remember the last right-clicked editable field: the context
-        // menu's "translate this input" acts on it.
-        document.addEventListener('contextmenu', function (e) {
+    try {
+      var tt = await load('src/features/translate/translate.js');
+      var tc = settings.translate || {};
+      // 本站此前开过自动翻译且不在不翻译名单：直接启动，新内容自动翻。
+      if ((tc.autoSites || []).indexOf(location.hostname) >= 0 && (tc.skipSites || []).indexOf(location.hostname) < 0) {
+        tt.startAutoTranslate(settings).catch(function (e) { console.warn('[Nexora] auto translate start failed', e); });
+      }
+      // 自定义快捷键（Alt + 键，默认 F；manifest 命令覆盖默认值）。
+      // 在输入框里打字时不触发。
+      document.addEventListener('keydown', function (e) {
+        try {
+          if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+          var want = String(tc.toggleKey || 'f').toLowerCase();
+          if (!want || String(e.key || '').toLowerCase() !== want) return;
           var t = e.target;
-          var ed = t && t.closest ? t.closest('textarea, input, [contenteditable="true"], [contenteditable=""]') : null;
-          api.lastEditable = ed || null;
-        }, true);
-      } catch (e) { console.warn('[Nexora] translate init failed', e); }
-    }
-    if (enabled('aiSummary')) {
-      try {
-        var ai = await load('src/features/ai/ai.js');
-        api.features.ai = ai.initAi(settings);
-      } catch (e) { console.warn('[Nexora] ai init failed', e); }
-    }
-    if (enabled('videoSnapshot')) {
-      try {
-        var snap = await load('src/features/video/snapshot.js');
-        snap.initPlayerButtons();
-      } catch (e) { console.warn('[Nexora] snapshot buttons init failed', e); }
-    }
-    if (enabled('videoSpeed')) {
-      try {
-        var sp = await load('src/features/video/speed.js');
-        sp.initVideoSpeed(settings, function (patch) {
-          send('nexora/settings/set', { videoSpeed: patch }).catch(function () {});
-        });
-      } catch (e) { console.warn('[Nexora] videoSpeed init failed', e); }
-    }
-    if (enabled('hider')) {
-      try {
-        var h = await load('src/features/hider/hider.js');
-        h.initHider(settings, location.hostname);
-        api.features.hider = h;
-      } catch (e) { console.warn('[Nexora] hider init failed', e); }
-    }
-    if (enabled('mediaSniffer')) {
-      try {
-        var sn = await load('src/features/media/sniffer.js');
-        sn.observeMedia(function (_fresh, all) {
-          send('nexora/media/report', { resources: all }).catch(function () {});
-        });
-        api.features.media = sn;
-        // The download button lives on each video's own control bar;
-        // clicking hands the page URL to Mister Download Manager.
-        var vd = await load('src/features/video/videodl.js');
-        vd.initVideoDownloadButtons({
-          sendToMdm: function (url) { return send('nexora/mdm/add', { url: url }); },
-        });
-      } catch (e) { console.warn('[Nexora] mediaSniffer init failed', e); }
-    }
-    // Dynamic content: re-apply hider rules as the page mutates.
+          var tag = t && t.tagName ? String(t.tagName).toUpperCase() : '';
+          if (tag === 'INPUT' || tag === 'TEXTAREA' || (t && t.isContentEditable)) return;
+          e.preventDefault();
+          toggleSiteAuto().catch(function (err) { console.warn('[Nexora] shortcut toggle failed', err); });
+        } catch (err) { /* isolated */ }
+      });
+      // 记住最后右键点过的可编辑区：右键菜单「翻译这个输入框」对它下手。
+      document.addEventListener('contextmenu', function (e) {
+        var t = e.target;
+        state.lastEditable = (t && t.closest)
+          ? t.closest('textarea, input, [contenteditable="true"], [contenteditable=""]')
+          : null;
+      }, true);
+    } catch (e) { console.warn('[Nexora] translate init failed', e); }
+
+    try {
+      var snap = await load('src/features/video/snapshot.js');
+      snap.initPlayerButtons();
+    } catch (e) { console.warn('[Nexora] snapshot buttons init failed', e); }
+
+    try {
+      var sp = await load('src/features/video/speed.js');
+      sp.initVideoSpeed(settings, function (patch) {
+        send('nexora/settings/set', { videoSpeed: patch }).catch(function () {});
+      });
+    } catch (e) { console.warn('[Nexora] videoSpeed init failed', e); }
+
+    try {
+      var h = await load('src/features/hider/hider.js');
+      h.initHider(settings, location.hostname);
+      state.hider = h;
+    } catch (e) { console.warn('[Nexora] hider init failed', e); }
+
+    try {
+      var sn = await load('src/features/media/sniffer.js');
+      state.media = sn.observeMedia(function (_fresh, all) {
+        send('nexora/media/report', { resources: all }).catch(function () {});
+      });
+    } catch (e) { console.warn('[Nexora] mediaSniffer init failed', e); }
+
+    // 页面变化时重应用隐藏规则（SPA 换页、懒加载）。
     try {
       var pending = false;
       var mo = new MutationObserver(function () {
@@ -142,90 +107,91 @@
         pending = true;
         setTimeout(function () {
           pending = false;
-          try {
-            if (api.features.hider) api.features.hider.initHider(settings, location.hostname);
-          } catch (e) { /* isolated */ }
+          try { if (state.hider) state.hider.initHider(settings, location.hostname); } catch (e) { /* isolated */ }
         }, 500);
       });
       mo.observe(document.documentElement, { childList: true, subtree: true });
     } catch (e) { console.warn('[Nexora] MutationObserver failed', e); }
   }
 
+  // 输入框翻译：replyLang 决定目标语言（follow = 与对方语言互译）。
+  async function translateInput(settings) {
+    var el = state.lastEditable;
+    if (!el || !document.contains(el)) throw new Error('没找到输入框：先在输入框里点一下再用右键菜单');
+    var isArea = 'value' in el;
+    var raw = isArea ? String(el.value || '') : String(el.innerText || el.textContent || '');
+    if (!raw.trim()) throw new Error('输入框是空的');
+    var tc = settings.translate || {};
+    var tgtCode = tc.targetLang || 'zh-CN';
+    var outCode;
+    if (tc.replyLang === 'en') outCode = 'en';
+    else if (tc.replyLang === 'target') outCode = tgtCode;
+    else {
+      var tt = await load('src/features/translate/translate.js');
+      var fam = tt.detectUnitLang(raw, '');
+      var tgtFam = tgtCode === 'en' ? 'en' : 'zh';
+      outCode = fam === tgtFam ? (tgtCode === 'en' ? 'zh-CN' : 'en') : tgtCode;
+    }
+    var translated;
+    var pv = await load('src/features/translate/providers.js');
+    var eng = await load('src/features/translate/translate.js');
+    if (eng.effectiveEngine(settings) === 'google') {
+      var gg = await load('src/features/translate/google.js');
+      translated = await gg.googleTranslateText(raw, outCode);
+    } else {
+      var call = await pv.callWithFailover(settings, [
+        { role: 'system', content: 'You are a translation engine. Translate the user text into ' + pv.languageName(outCode) + '. Output only the translation.' },
+        { role: 'user', content: raw },
+      ]);
+      translated = call.text;
+    }
+    if (isArea) el.value = translated; else el.textContent = translated;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    return { translated: true, chars: translated.length, lang: pv.languageName(outCode) };
+  }
+
   chrome.runtime.onMessage.addListener(function (message, _sender, sendResponse) {
     (async function () {
       try {
         if (!message || message.type !== 'nexora/action') return { ok: false, error: 'ignored' };
-        var settingsRes = await send('nexora/settings/get');
-        var settings = settingsRes && settingsRes.ok ? settingsRes.data : {};
+        var settings = (await getSettings()) || {};
         switch (message.action) {
           case 'translate':
-          case 'translate-toggle': {
+          case 'translate-toggle':
             return { ok: true, data: await toggleSiteAuto() };
-          }
           case 'summarize': {
             var a = await load('src/features/ai/ai.js');
             return { ok: true, data: await a.summarizeCurrentPage(settings) };
           }
           case 'save-md': {
-            // Save the page (or the current selection) as a Markdown
-            // file, downloaded directly. No Obsidian hand-off (removed
-            // v0.1.17 at the user's request: "直接保存为一个 MD 即可").
-            var exMd = await load('src/features/ai/extractor.js');
-            var xpMd = await load('src/features/ai/export.js');
+            // 整页或选段直接存成 MD 下载（不经 Obsidian，v0.1.17 起）。
+            var xp = await load('src/features/ai/export.js');
             var selText = '';
-            try { selText = String(document.getSelection() || '').trim(); } catch { /* ignore */ }
+            try { selText = String(document.getSelection() || '').trim(); } catch (e) { /* ignore */ }
             if (selText) {
               var mdSel = '# ' + (document.title || '选段') + '\n\n> Source: ' + location.href + '\n\n' + selText + '\n';
-              var rSel = xpMd.downloadText(xpMd.safeName(document.title) + '-选段.md', mdSel, 'text/markdown');
+              var rSel = xp.downloadText(xp.safeName(document.title) + '-选段.md', mdSel, 'text/markdown');
               return { ok: true, data: { filename: rSel.filename, kind: 'selection' } };
             }
-            var artMd = exMd.extractFromDocument(document, location.href);
-            var rPage = xpMd.exportAsMarkdown(artMd);
+            var ex = await load('src/features/ai/extractor.js');
+            var rPage = xp.exportAsMarkdown(ex.extractFromDocument(document, location.href));
             return { ok: true, data: { filename: rPage.filename, kind: 'page' } };
           }
-          case 'translate-input': {
-            var el = api.lastEditable;
-            if (!el || !document.contains(el)) throw new Error('没找到输入框：先在输入框里点一下再用右键菜单');
-            var isArea = 'value' in el;
-            var raw = isArea ? String(el.value || '') : String(el.innerText || el.textContent || '');
-            if (!raw.trim()) throw new Error('输入框是空的');
-            var pv = await load('src/features/translate/providers.js');
-            var ttCfg = settings.translate || {};
-            var tgtCode = ttCfg.targetLang || 'zh-CN';
-            var outCode;
-            if (ttCfg.replyLang === 'en') outCode = 'en';
-            else if (ttCfg.replyLang === 'target') outCode = tgtCode;
-            else {
-              // Follow the other side: text in the target language goes
-              // to the secondary language, anything else to the target.
-              var ttm = await load('src/features/translate/translate.js');
-              var fam = ttm.detectUnitLang(raw, '');
-              var tgtFam = tgtCode === 'en' ? 'en' : 'zh';
-              outCode = fam === tgtFam ? (tgtCode === 'en' ? 'zh-CN' : 'en') : tgtCode;
-            }
-            var outName = pv.languageName(outCode);
-            var eng = await load('src/features/translate/translate.js');
-            var translatedInput;
-            if (eng.effectiveEngine(settings) === 'google') {
-              var gg = await load('src/features/translate/google.js');
-              translatedInput = await gg.googleTranslateText(raw, outCode);
-            } else {
-              var call = await pv.callWithFailover(settings, [
-                { role: 'system', content: 'You are a translation engine. Translate the user text into ' + outName + '. Output only the translation.' },
-                { role: 'user', content: raw },
-              ]);
-              translatedInput = call.text;
-            }
-            if (isArea) { el.value = translatedInput; } else { el.textContent = translatedInput; }
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-            return { ok: true, data: { translated: true, chars: translatedInput.length, lang: outName } };
-          }
+          case 'translate-input':
+            return { ok: true, data: await translateInput(settings) };
           case 'translate-state': {
             var ts = await load('src/features/translate/translate.js');
-            var listed = (((settings.translate || {}).autoSites || []).indexOf(location.hostname) >= 0);
-            var skipped = (((settings.translate || {}).skipSites || []).indexOf(location.hostname) >= 0);
-            var st = ts.getTranslateStats ? ts.getTranslateStats() : { blocked: 0 };
-            return { ok: true, data: { on: Boolean(ts.isAutoActive() || listed), site: location.hostname, skipped: skipped, blocked: st.blocked || 0 } };
+            var tc2 = settings.translate || {};
+            var st = ts.getTranslateStats();
+            return {
+              ok: true,
+              data: {
+                on: Boolean(ts.isAutoActive() || (tc2.autoSites || []).indexOf(location.hostname) >= 0),
+                site: location.hostname,
+                skipped: (tc2.skipSites || []).indexOf(location.hostname) >= 0,
+                blocked: st.blocked || 0,
+              },
+            };
           }
           case 'snapshot': {
             var s = await load('src/features/video/snapshot.js');
@@ -234,8 +200,8 @@
           case 'pick-hide': {
             var hd = await load('src/features/hider/hider.js');
             hd.startPickMode(function (selector) {
-              var rules = (((settings.hider || {}).rulesByDomain || {})[location.hostname] || []).concat([selector]);
               var byDomain = Object.assign({}, (settings.hider || {}).rulesByDomain || {});
+              var rules = (byDomain[location.hostname] || []).concat([selector]);
               byDomain[location.hostname] = Array.from(new Set(rules));
               send('nexora/settings/set', { hider: { rulesByDomain: byDomain } }).catch(function () {});
             });
@@ -243,7 +209,7 @@
           }
           case 'media-list': {
             var snf = await load('src/features/media/sniffer.js');
-            var acc = api.features.media && api.features.media.list ? api.features.media.list() : [];
+            var acc = state.media && state.media.list ? state.media.list() : [];
             return { ok: true, data: { resources: snf.dedupeResources([].concat(acc, snf.collectMedia(document))) } };
           }
           default:

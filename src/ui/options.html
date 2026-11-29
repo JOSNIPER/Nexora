@@ -14,11 +14,6 @@
 <p class="hint intro">下面这些改完就会存好，不用逐项点保存的会直接生效；标了保存按钮的，点完才算数。</p>
 
 <section class="card">
-  <h2>功能开关</h2>
-  <div id="features"></div>
-</section>
-
-<section class="card">
   <h2>翻译服务</h2>
   <p class="hint">可以配多个服务，列表顺序就是优先级：排在前面的先用，它失效了（报错、超时、没额度）会自动换下一个顶上。翻译和 AI 总结都走这份名单。</p>
   <div id="providers-list"></div>
@@ -56,19 +51,6 @@
   <div class="fld"><label for="key-inc">加速键</label><input id="key-inc" class="key" type="text" maxlength="1"></div>
   <p class="hint">每按一次变 0.1 倍；恢复键在 1 倍速和上次速度之间来回切。在输入框里打字时，这些键不会触发，放心打字。</p>
   <div class="card-actions"><button id="keys-save" class="btn-primary" type="button">保存键位</button></div>
-</section>
-
-<section class="card">
-  <h2>视频下载（Mister Download Manager）</h2>
-  <p class="hint">视频的下载交给 Mister Download Manager：点视频进度条上的下载按钮，Nexora 把页面地址发给它，它自己解析并下最高画质、带音频的版本。连接只需一次：先在 MDM 里开启「远程控制」，点下面「打开 MDM 远程页」在浏览器里接受它的证书警告，再把 MDM 显示的配对码填进来配对。</p>
-  <div class="fld"><label for="mdm-base">远程地址</label><input id="mdm-base" type="text" placeholder="https://127.0.0.1:8463"></div>
-  <div class="fld"><span class="fld-label">连接状态</span><span id="mdm-state">未配对</span></div>
-  <div class="fld"><label for="mdm-code">配对码</label><input id="mdm-code" type="text" inputmode="numeric" placeholder="MDM 远程控制里显示的 8 位数字"></div>
-  <div class="card-actions">
-    <button id="mdm-open" class="btn-ghost" type="button">打开 MDM 远程页</button>
-    <button id="mdm-pair" class="btn-primary" type="button">配对</button>
-    <button id="mdm-unpair" class="btn-ghost" type="button">解除配对</button>
-  </div>
 </section>
 
 <section class="card">

@@ -1,24 +1,5 @@
-// Element hider: pick-to-hide, per-domain CSS selector rules, restore/manage.
-// Pure selector generation is exported for Node tests.
-
-/**
- * Build a CSS selector from an element descriptor:
- * { tagName, id, classList: string[], nthOfType?, parent?: descriptor }
- */
-export function generateSelector(desc) {
-  if (!desc) return '';
-  const tag = String(desc.tagName || '').toLowerCase();
-  if (desc.id) return `#${cssEscape(desc.id)}`;
-  let sel = tag || '*';
-  const classes = (desc.classList || []).filter(Boolean).slice(0, 3);
-  if (classes.length) sel += classes.map((c) => `.${cssEscape(c)}`).join('');
-  else if (desc.nthOfType) sel += `:nth-of-type(${desc.nthOfType})`;
-  if (desc.parent) {
-    const parentSel = generateSelector(desc.parent);
-    if (parentSel) sel = `${parentSel} > ${sel}`;
-  }
-  return sel;
-}
+// 元素隐藏：点选隐藏、按域名持久化 CSS 选择器规则、还原/管理。
+// 选择器生成是纯逻辑（describeElement 喂给 generateSelector），导出供测试。
 
 export function cssEscape(value) {
   return String(value).replace(/([^a-zA-Z0-9_-])/g, '\\$1');
@@ -35,84 +16,83 @@ export function describeElement(el) {
   };
 }
 
-// Generic preset rules are OFF by default and only apply when the user enables them.
+/**
+ * 由元素描述生成 CSS 选择器：
+ * { tagName, id, classList, nthOfType?, parent? }
+ */
+export function generateSelector(desc) {
+  if (!desc) return '';
+  const tag = String(desc.tagName || '').toLowerCase();
+  if (desc.id) return `#${cssEscape(desc.id)}`;
+  let sel = tag || '*';
+  const classes = (desc.classList || []).filter(Boolean).slice(0, 3);
+  if (classes.length) sel += classes.map((c) => `.${cssEscape(c)}`).join('');
+  else if (desc.nthOfType) sel += `:nth-of-type(${desc.nthOfType})`;
+  if (desc.parent) {
+    const parentSel = generateSelector(desc.parent);
+    if (parentSel) sel = `${parentSel} > ${sel}`;
+  }
+  return sel;
+}
+
+// 通用预设规则默认关，用户在设置页开启才生效。
 export const PRESET_SELECTORS = Object.freeze([
   '[class*="ad-banner"]', '[id*="popup"]', '.modal-backdrop', '[class*="cookie-banner"]',
 ]);
 
 /**
- * Safety gate for stored rules: a bare tag selector (e.g. "div") or "*"
- * can blank an entire site. v0.1.3 and earlier could generate such rules
- * from a single click; they are ignored from now on.
+ * 存储规则的安全闸：裸标签选择器（如 "div"）或 "*" 能把整站藏空。
+ * v0.1.3 及更早一次点击就可能生成这种规则，此后一律忽略。
  */
 export function isSafeSelector(sel) {
   if (!sel || typeof sel !== 'string') return false;
   const s = sel.trim();
   if (!s || s === '*') return false;
-  if (/^[a-zA-Z][a-zA-Z0-9-]*$/.test(s)) return false; // bare tag name
+  if (/^[a-zA-Z][a-zA-Z0-9-]*$/.test(s)) return false; // 裸标签名
   return true;
 }
 
-function segmentFor(el) {
+function segmentFor(el, forceNth) {
   const tag = el.tagName.toLowerCase();
   if (el.id) return `#${cssEscape(el.id)}`;
   let seg = tag;
-  const classes = [...(el.classList || [])].filter(Boolean).slice(0, 2);
-  if (classes.length) seg += classes.map((c) => `.${cssEscape(c)}`).join('');
   const parent = el.parentElement;
-  if (parent) {
-    const sameTag = [...parent.children].filter((c) => c.tagName === el.tagName);
-    if (sameTag.length > 1) seg += `:nth-of-type(${sameTag.indexOf(el) + 1})`;
+  const sameTag = parent ? [...parent.children].filter((c) => c.tagName === el.tagName) : [];
+  if (!forceNth) {
+    const classes = [...(el.classList || [])].filter(Boolean).slice(0, 2);
+    if (classes.length) seg += classes.map((c) => `.${cssEscape(c)}`).join('');
   }
+  if (sameTag.length > 1) seg += `:nth-of-type(${sameTag.indexOf(el) + 1})`;
+  else if (forceNth && sameTag.length === 1) seg += ':nth-of-type(1)';
   return seg;
 }
 
-/**
- * Build a selector that matches (ideally) exactly the given element:
- * walk up to an id anchor or <body>, composing tag/class/nth-of-type
- * segments, then verify and strengthen with nth-of-type if needed.
- */
-export function buildUniqueSelector(el) {
-  if (!el || !el.tagName || typeof document === 'undefined') return '';
+function buildChain(el, forceNth, maxHops) {
   const parts = [];
   let cur = el;
-  let hops = 0;
-  while (cur && cur.tagName && cur.tagName !== 'HTML' && hops < 6) {
-    const seg = segmentFor(cur);
+  for (let hops = 0; cur && cur.tagName && cur.tagName !== 'HTML' && hops < maxHops; hops += 1) {
+    const seg = segmentFor(cur, forceNth);
     parts.unshift(seg);
     if (seg.startsWith('#')) break;
     cur = cur.parentElement;
-    hops += 1;
   }
-  let sel = parts.join(' > ');
-  try {
-    if (document.querySelectorAll(sel).length !== 1) {
-      // Strengthen: rebuild with nth-of-type forced at every level.
-      const strong = [];
-      let c = el; let h = 0;
-      while (c && c.tagName && c.tagName !== 'HTML' && h < 8) {
-        if (c.id) { strong.unshift(`#${cssEscape(c.id)}`); break; }
-        const tag = c.tagName.toLowerCase();
-        const parent = c.parentElement;
-        let seg = tag;
-        if (parent) {
-          const sameTag = [...parent.children].filter((x) => x.tagName === c.tagName);
-          if (sameTag.length > 1) seg += `:nth-of-type(${sameTag.indexOf(c) + 1})`;
-          else if (sameTag.length === 1) seg += `:nth-of-type(1)`;
-        }
-        strong.unshift(seg);
-        c = c.parentElement; h += 1;
-      }
-      const s2 = strong.join(' > ');
-      if (s2 && document.querySelectorAll(s2).length === 1) sel = s2;
-    }
-  } catch { /* keep best-effort selector */ }
-  return sel;
+  return parts.join(' > ');
 }
 
-export function countMatches(sel) {
-  if (typeof document === 'undefined' || !sel) return 0;
-  try { return document.querySelectorAll(sel).length; } catch { return 0; }
+/**
+ * 生成（尽量）唯一命中该元素的选择器：向上走到 id 锚点或 body，
+ * 命中数不是 1 时用逐层 nth-of-type 强化再验一次。
+ */
+export function buildUniqueSelector(el) {
+  if (!el || !el.tagName || typeof document === 'undefined') return '';
+  let sel = buildChain(el, false, 6);
+  try {
+    if (document.querySelectorAll(sel).length !== 1) {
+      const strong = buildChain(el, true, 8);
+      if (strong && document.querySelectorAll(strong).length === 1) sel = strong;
+    }
+  } catch { /* 保留尽力而为的选择器 */ }
+  return sel;
 }
 
 export function applyRules(selectors) {
@@ -126,7 +106,7 @@ export function applyRules(selectors) {
         el.style.setProperty('display', 'none', 'important');
         hidden += 1;
       });
-    } catch { /* invalid selector: skip that rule only */ }
+    } catch { /* 无效选择器只跳过这一条 */ }
   }
   return hidden;
 }
@@ -140,14 +120,10 @@ export function restoreAll() {
 }
 
 /**
- * Pick mode, AdGuard-style, overlay edition (v0.1.7):
- * The highlight is a single fixed-position overlay box that follows the
- * hovered element — page element styles are NEVER touched, so no outline
- * can get stuck (the v0.1.4 approach mutated el.style and could restore
- * its own highlight). Hovering never hides anything. A click freezes the
- * target and opens a confirmation panel (match count, wider/narrower,
- * preview). Esc, right-click, or the banner's exit button cancels.
- * Only one pick session can be active at a time.
+ * 点选模式（覆盖层版）：高亮是一个跟随悬停元素的 fixed 覆盖框，绝不碰页面
+ * 元素样式（旧版改 el.style 还原时会把高亮一起还原出问题）。点击冻结目标并
+ * 打开确认面板（命中数、扩大/缩小、预览）。Esc/右键/横幅退出键取消。
+ * 同一时间只允许一个点选会话。
  */
 let activePickStop = null;
 
@@ -217,7 +193,8 @@ export function startPickMode(onPick) {
   const refreshPanel = () => {
     if (!panel || !target) return;
     selector = buildUniqueSelector(target);
-    const n = countMatches(selector);
+    let n = 0;
+    try { n = selector ? document.querySelectorAll(selector).length : 0; } catch { /* ignore */ }
     const root = panel.shadowRoot;
     root.getElementById('nx-desc').textContent = describe(target);
     root.getElementById('nx-sel').textContent = selector || '(无法生成选择器)';
@@ -329,6 +306,7 @@ export function startPickMode(onPick) {
   return stopAll;
 }
 
+/** 应用本站已存规则（+ 开启时的预设规则）。 */
 export function initHider(settings, hostname) {
   try {
     const rules = (settings && settings.hider && settings.hider.rulesByDomain && settings.hider.rulesByDomain[hostname]) || [];

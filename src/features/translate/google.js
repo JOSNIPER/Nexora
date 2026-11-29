@@ -1,18 +1,15 @@
-// Free machine translation via Google's public gtx endpoint — the same
-// keyless fallback flip-for-x ships. One plain-text request per text
-// piece, plain text back: no batch protocol, no headers to echo, no
-// punctuation drift. This is the reliability baseline; the AI providers
-// remain available as an opt-in engine for style.
+// Google 免费翻译：公开 gtx 端点，无 Key（同 flip-for-x 的无 Key 兜底）。
+// 纯文本进、纯文本出：没有批量协议、没有头可回抄、没有标点漂移，是可靠性基线；
+// AI 供应商是可选的风格引擎。
 
 const TL = { 'zh-CN': 'zh-CN', zh: 'zh-CN', en: 'en', ja: 'ja', ko: 'ko' };
 
 export function googleTl(targetCode) { return TL[targetCode] || targetCode || 'zh-CN'; }
 
-/** Parse a translate_a/single response body into plain text (pure). */
+/** 解析 translate_a/single 响应为纯文本（纯函数）。 */
 export function parseGtxResponse(data) {
   try {
-    const parts = (data && data[0]) || [];
-    return parts.map((p) => (p && p[0]) || '').join('');
+    return ((data && data[0]) || []).map((p) => (p && p[0]) || '').join('');
   } catch { return ''; }
 }
 
@@ -30,15 +27,12 @@ export async function googleTranslateText(text, targetCode, fetchImpl) {
 const TOKEN_SPLIT = /(\[\[L\d+\]\])/;
 
 /**
- * Translate a unit's token-bearing text piece by piece: link tokens are
- * never sent to the engine, only the text between them, and the result
- * is rejoined into the same token form the renderer already consumes.
- * Whitespace/punctuation-only pieces pass through untouched.
+ * 逐片翻译带令牌的单元文本：令牌不发给引擎，只翻令牌之间的文本，
+ * 结果按原令牌形态拼回。纯空白/标点片段原样通过。
  */
 export async function googleTranslateUnit(tokenText, targetCode, fetchImpl, cache) {
-  const parts = String(tokenText || '').split(TOKEN_SPLIT);
   const out = [];
-  for (const part of parts) {
+  for (const part of String(tokenText || '').split(TOKEN_SPLIT)) {
     if (!part) continue;
     if (/^\[\[L\d+\]\]$/.test(part) || !/[^\s\p{P}]/u.test(part)) { out.push(part); continue; }
     const key = `${targetCode}\u0001${part}`;

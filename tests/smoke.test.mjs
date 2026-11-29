@@ -4,10 +4,9 @@ import assert from 'node:assert/strict';
 import { extractFromHtml } from '../src/features/ai/extractor.js';
 import { blocksToMarkdown } from '../src/features/ai/export.js';
 import { generateSelector, isSafeSelector } from '../src/features/hider/hider.js';
-import { nextRate, toggleRate, clampRate, shouldIgnoreKeyEvent } from '../src/features/video/speed.js';
+import { nextRate, toggleRate, clampRate, isEditableTarget } from '../src/features/video/speed.js';
 import { classifyResource, dedupeResources } from '../src/features/media/sniffer.js';
-import { shouldSkipNode, needsTranslation, skeletonKey, stripTokenLiterals, dropStrayTokens, ensureFinalPunctuation, detectUnitLang, unitTargetFor, effectiveEngine, contrastRatio, readableColor, parseColor } from '../src/features/translate/translate.js';
-import { normalizeMdmBase, buildPairBody, buildAddBody, mdmErrorZh, DEFAULT_MDM_BASE } from '../src/features/media/mdm.js';
+import { skeletonKey, stripTokenLiterals, dropStrayTokens, ensureFinalPunctuation, detectUnitLang, unitTargetFor, effectiveEngine, contrastRatio, readableColor, parseColor } from '../src/features/translate/translate.js';
 import { parseBatchResponse, parseBatchFull, buildBatchUserMsg, stripLeak, callWithFailover, orderedProviders, languageName } from '../src/features/translate/providers.js';
 import { toTraditional, toSimplified, convertScript, S2T_SIZE } from '../src/features/translate/zhconvert.js';
 import { parseGtxResponse, googleTranslateUnit } from '../src/features/translate/google.js';
@@ -77,9 +76,9 @@ test('speed: rate calculation, clamping and S toggle', () => {
   assert.equal(clampRate(1.25), 1.3);
   assert.deepEqual(toggleRate(1.5, 1.0), { rate: 1.0, lastRate: 1.5 });
   assert.deepEqual(toggleRate(1.0, 1.5), { rate: 1.5, lastRate: 1.5 });
-  assert.equal(shouldIgnoreKeyEvent({ tagName: 'INPUT', isContentEditable: false }), true);
-  assert.equal(shouldIgnoreKeyEvent({ tagName: 'DIV', isContentEditable: true }), true);
-  assert.equal(shouldIgnoreKeyEvent({ tagName: 'DIV', isContentEditable: false }), false);
+  assert.equal(isEditableTarget({ tagName: 'INPUT', isContentEditable: false }), true);
+  assert.equal(isEditableTarget({ tagName: 'DIV', isContentEditable: true }), true);
+  assert.equal(isEditableTarget({ tagName: 'DIV', isContentEditable: false }), false);
 });
 
 test('sniffer: classify and dedupe media resources', () => {
@@ -95,21 +94,7 @@ test('sniffer: classify and dedupe media resources', () => {
   assert.equal(classifyResource('https://cdn.example.com/play?file=x.m3u8&token=1').kind, 'stream');
 });
 
-test('translate: skip rules', () => {
-  assert.equal(shouldSkipNode({ tagName: 'CODE', text: 'x' }), true);
-  assert.equal(shouldSkipNode({ tagName: 'PRE', text: 'x' }), true);
-  assert.equal(shouldSkipNode({ tagName: 'P', text: 'hello' }), false);
-  assert.equal(shouldSkipNode({ tagName: 'P', text: '   ' }), true);
-  assert.equal(shouldSkipNode({ tagName: 'P', text: 'hi', alreadyTranslated: true }), true);
-  assert.equal(shouldSkipNode({ tagName: 'SPAN', text: '译文', inTranslation: true }), true);
-});
-
-test('translate v2: direction check, skeleton key and batch parsing', () => {
-  assert.equal(needsTranslation('Hello world, this is a post', 'zh-CN', 'en'), true);
-  assert.equal(needsTranslation('这是一条中文帖子，讲的是技术', 'zh-CN', 'zh'), false);
-  assert.equal(needsTranslation('これはテストです、よろしく', 'zh-CN', ''), false);
-  assert.equal(needsTranslation('这条帖子需要翻译成英文看看', 'en', 'zh'), true);
-  assert.equal(needsTranslation('Already English text here', 'en', 'en'), false);
+test('translate: skeleton key and batch parsing', () => {
   assert.equal(skeletonKey('see [[L0]] and @user #tag https://x.com/a'), 'seeand');
   const parsed = parseBatchResponse('@@0 OK\n你好世界\n@@1 OK\n第二段译文', [0, 1]);
   assert.equal(parsed.get(0), '你好世界');
@@ -120,7 +105,7 @@ test('providers: failover follows list order', async () => {
   const settings = { translate: { providers: [
     { id: 'p1', name: 'bad', baseURL: 'https://bad.example/v1', apiKey: 'k1', model: 'm' },
     { id: 'p2', name: 'good', baseURL: 'https://good.example/v1', apiKey: 'k2', model: 'm' },
-  ], activeProviderId: 'p1' } };
+  ] } };
   assert.deepEqual(orderedProviders(settings).map((x) => x.id), ['p1', 'p2']);
   const fetchImpl = async (url) => {
     if (url.startsWith('https://bad.example')) return { ok: false, status: 500, json: async () => ({}) };
@@ -153,8 +138,6 @@ test('translate: token literals never survive to the reader', () => {
   assert.equal(dropStrayTokens('a [[L0]] b [[L1]] c', 2), 'a [[L0]] b [[L1]] c');
 });
 
-
-
 test('translate: dropped final punctuation is restored (user-reported)', () => {
   // The reported case: source ends with a period, model drops it.
   assert.equal(ensureFinalPunctuation('The records raise a serious question.', '这些记录提出了一个严肃的问题', 'zh-CN'), '这些记录提出了一个严肃的问题。');
@@ -185,12 +168,14 @@ test('ai: summary prompt pins the output language to the translate target', () =
   assert.match(buildSummaryPrompt('body text', true), /Write the whole summary in Simplified Chinese/);
 });
 
-test('manifest: panel is a right side panel, not a popup', async () => {
+test('manifest: floating window with Alt+N toggle, no side panel, version 0.1.21', async () => {
   const { readFile } = await import('node:fs/promises');
   const m = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
-  assert.equal(m.side_panel.default_path, 'src/ui/popup.html');
-  assert.ok(m.permissions.includes('sidePanel'));
+  assert.equal(m.version, '0.1.21');
+  assert.equal(m.side_panel, undefined);
+  assert.ok(!m.permissions.includes('sidePanel'));
   assert.equal(m.action.default_popup, undefined);
+  assert.equal(m.commands['toggle-window'].suggested_key.default, 'Alt+N');
 });
 
 test('translate: per-unit direction decisions (flip-style switches)', () => {
@@ -202,7 +187,7 @@ test('translate: per-unit direction decisions (flip-style switches)', () => {
   assert.equal(unitTargetFor('这是一条中文帖子', '', cfg), null); // already Chinese, reverse off
   assert.deepEqual(unitTargetFor('这是一条中文帖子', '', { ...cfg, directions: { toTarget: true, fromTarget: true } }), { code: 'en', name: 'English' });
   assert.equal(unitTargetFor('Hello world this is a post', '', { ...cfg, directions: { toTarget: false, fromTarget: false } }), null);
-  // Japanese is foreign content for a Chinese target now (script detection separates it).
+  // Japanese is foreign content for a Chinese target (script detection separates it).
   assert.deepEqual(unitTargetFor('これはテストです', '', cfg), { code: 'zh-CN', name: 'Simplified Chinese' });
 });
 
@@ -238,10 +223,6 @@ test('google engine: gtx response parsing and token-safe unit translation', asyn
   assert.equal(effectiveEngine({ translate: { providers: [{ id: 'a', baseURL: 'https://x/v1', apiKey: 'k', model: 'm' }] } }), 'ai');
 });
 
-
-
-
-
 test('translate: translation color can never blend into the background', () => {
   assert.deepEqual(parseColor('rgb(15, 20, 25)'), [15, 20, 25, 1]);
   assert.deepEqual(parseColor('rgba(0, 0, 0, 0.5)'), [0, 0, 0, 0.5]);
@@ -256,26 +237,14 @@ test('translate: translation color can never blend into the background', () => {
   assert.equal(readableColor('rgb(31, 35, 40)', 'rgb(255, 255, 255)'), 'rgb(31, 35, 40)');
 });
 
-test('mdm: pairing and add request shapes, error wording', () => {
-  assert.equal(normalizeMdmBase(''), DEFAULT_MDM_BASE);
-  assert.equal(normalizeMdmBase('127.0.0.1:8463/'), 'https://127.0.0.1:8463');
-  assert.equal(normalizeMdmBase('https://192.168.1.9:8463/'), 'https://192.168.1.9:8463');
-  assert.deepEqual(buildPairBody('12 34 56 78'), { code: '12345678', name: 'Nexora' });
-  assert.deepEqual(buildAddBody('https://www.youtube.com/watch?v=x'), { url: 'https://www.youtube.com/watch?v=x', start: true });
-  assert.match(mdmErrorZh(0, null), /连不上/);
-  assert.match(mdmErrorZh(401, null), /配对失效/);
-  assert.match(mdmErrorZh(400, { error: 'bad-address' }), /bad-address/);
-});
-
 test('settings: defaults and deep merge', () => {
   assert.equal(DEFAULT_SETTINGS.videoSpeed.keys.decrease, 'a');
   assert.equal(DEFAULT_SETTINGS.videoSpeed.keys.increase, 'd');
-  assert.equal(DEFAULT_SETTINGS.features.aiSummary, true);
-  assert.equal(DEFAULT_SETTINGS.features.clip, true);
-  const migrated = migrateSettings({ features: { ai: false } });
-  assert.equal(migrated.features.aiSummary, false);
-  assert.equal(migrated.features.clip, false);
-  assert.equal('ai' in migrated.features, false);
+  // 没有功能开关：一切常开；旧版本存下的 features 整块在迁移时丢弃。
+  assert.equal('features' in DEFAULT_SETTINGS, false);
+  const migrated = migrateSettings({ features: { ai: false }, translate: { targetLang: 'en' } });
+  assert.equal('features' in migrated, false);
+  assert.equal(migrated.translate.targetLang, 'en');
   const merged = mergeSettings(structuredClone(DEFAULT_SETTINGS), { translate: { targetLang: 'en' } });
   assert.equal(merged.translate.targetLang, 'en');
   assert.equal(merged.translate.mode, 'bilingual');

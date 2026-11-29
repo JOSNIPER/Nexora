@@ -1,32 +1,21 @@
-// Page translation engine v2 (v0.1.7), architecture adapted from
-// flip-for-x (MIT, alchaincyf/flip-for-x; see docs/LICENSE_AUDIT.md):
-//  - translation works on BLOCK UNITS (paragraphs, posts, headings, list
-//    items, leaf blocks), never on raw text nodes scattered through
-//    inline elements — that was the root of the layout breakage;
-//  - links / @mentions / #hashtags inside a unit travel as [[L<n>]]
-//    tokens and are restored as real cloned links in the output;
-//  - units are language-checked one by one (script statistics + lang
-//    attribute), batched into @@-protocol requests, and cached by a
-//    text skeleton so re-runs and re-renders are free;
-//  - rendering clones the unit element: in replace mode the clone takes
-//    over and the original is hidden; in bilingual mode the clone sits
-//    right below the original. The page's own layout is never edited
-//    from the inside, so nothing can be pushed out of place.
-// Short strings inside links/buttons/navigation are the one exception:
-// they get an inline muted suffix on the same line (tier 2).
+// 网页翻译引擎。架构改编自 flip-for-x（MIT，alchaincyf/flip-for-x；见 docs/LICENSE_AUDIT.md）：
+//  - 以块级单元（段落/帖子/标题/列表项/叶子块）为翻译单位，不碰散落的行内文本节点；
+//  - 链接/@提及/#话题以 [[L<n>]] 令牌往返，渲染时还原为真实克隆链接；
+//  - 单元逐个做语言判定，@@ 协议批量请求，按文本骨架缓存；
+//  - 渲染克隆原元素：覆盖模式克隆接管并隐藏原文，对照模式克隆紧贴原文下方；
+//    页面自身布局从不被从内部修改。
+// 链接/按钮/导航里的短串是唯一例外（行内单元）：原地替换文本，绝不追加。
 
-import { usableProviders, translateBatchWithFailover } from './providers.js';
+import { usableProviders, translateBatchWithFailover, languageName } from './providers.js';
 import { convertScript } from './zhconvert.js';
 import { googleTranslateUnit } from './google.js';
 
-/** Which engine runs: 'google' (keyless MT, the reliable default) or 'ai' (the user's LLM providers). */
+/** 'google'（免费无 Key，默认）| 'ai'（用户配的供应商链）。 */
 export function effectiveEngine(settings) {
   const cfg = (settings && settings.translate) || {};
   if (cfg.engine === 'google' || cfg.engine === 'ai') return cfg.engine;
   return usableProviders(settings).length ? 'ai' : 'google';
 }
-
-const pieceCache = new Map(); // google engine: identical text pieces repeat across a page
 
 export const SKIP_TAGS = new Set(['CODE', 'PRE', 'SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'INPUT']);
 const BLOCK_SELECTOR = [
@@ -36,28 +25,13 @@ const BLOCK_SELECTOR = [
 const MAX_UNITS = 120;
 const BATCH_CHARS = 2500;
 const BATCH_UNITS = 10;
-const LANG_NAMES = { 'zh-CN': 'Simplified Chinese', zh: 'Simplified Chinese', en: 'English', ja: 'Japanese', ko: 'Korean' };
 
 const pageState = { active: false, blocked: 0 };
-const cache = new Map();
-let processedEls = new WeakSet(); // elements that already carry a translation
+const cache = new Map(); // 骨架键 -> 译文
+const pieceCache = new Map(); // Google 引擎：同页重复的文本片段
+let processedEls = new WeakSet();
 
-// ---------- pure helpers (unit-tested) ----------
-
-export function shouldSkipNode({ tagName = '', isContentEditable = false, alreadyTranslated = false, inTranslation = false, text = '' } = {}) {
-  if (alreadyTranslated || inTranslation || isContentEditable) return true;
-  if (SKIP_TAGS.has(String(tagName).toUpperCase())) return true;
-  if (!String(text).trim()) return true;
-  return false;
-}
-
-export function detectLanguage(doc, fallback = 'auto') {
-  try {
-    const lang = (doc && doc.documentElement && doc.documentElement.lang) || '';
-    if (lang) return lang;
-  } catch { /* ignore */ }
-  return fallback;
-}
+// ---------- 语言判定（纯函数） ----------
 
 const HAN = /[\u3400-\u9fff\uf900-\ufaff]/g;
 const KANA = /[\u3040-\u30ff]/g;
@@ -65,38 +39,14 @@ const HANGUL = /[\uac00-\ud7af]/g;
 const WORD = /[A-Za-z]{2,}/g;
 const count = (s, re) => (String(s).match(re) || []).length;
 
-/** Script statistics for one unit of text. */
 export function scriptStats(text) {
   const t = String(text || '').replace(/\[\[L\d+\]\]/g, ' ').replace(/https?:\/\/\S+/g, ' ');
   return { han: count(t, HAN), kana: count(t, KANA), hangul: count(t, HANGUL), words: count(t, WORD) };
 }
 
-/**
- * Does this unit need translating into targetLang? Returns false for
- * units already in the target language and for Japanese/Korean units
- * when the target is Chinese (script overlap makes them look Chinese).
- */
-export function needsTranslation(text, targetLang = 'zh-CN', langAttr = '') {
-  const lang = String(langAttr || '').toLowerCase();
-  const s = scriptStats(text);
-  const letters = s.han + s.kana + s.hangul + s.words;
-  if (letters < 2 && s.han < 2) return false;
-  if (targetLang === 'en') {
-    if (lang.startsWith('en')) return false;
-    return s.han >= 2 || s.kana >= 2 || s.hangul >= 2;
-  }
-  // target: Chinese (default)
-  if (lang.startsWith('zh')) return false;
-  if (lang.startsWith('ja') || lang.startsWith('ko')) return false;
-  if (s.kana >= 2 && s.kana >= s.han * 0.15) return false; // Japanese text
-  if (s.hangul >= 2 && s.han < 2) return false; // Korean text
-  if (s.han >= 2 && s.han >= s.words) return false; // already Chinese
-  return s.words >= 2 || s.han >= 2;
-}
-
 const LANG_FAMILY = { 'zh-CN': 'zh', zh: 'zh', en: 'en', ja: 'ja', ko: 'ko' };
 
-/** Which language family a unit is written in: 'zh' | 'ja' | 'ko' | 'en' | '' (unknown/too short). */
+/** 单元的语言族：'zh' | 'ja' | 'ko' | 'en' | ''（太短/未知）。 */
 export function detectUnitLang(text, langAttr = '') {
   const lang = String(langAttr || '').toLowerCase();
   if (lang.startsWith('zh')) return 'zh';
@@ -113,12 +63,9 @@ export function detectUnitLang(text, langAttr = '') {
 }
 
 /**
- * Per-unit direction decision (flip-for-x's two direction switches,
- * generalized): foreign units go to the target language when
- * directions.toTarget is on; units already in the target language go to
- * the secondary language (English, or Chinese when the target is
- * English) when directions.fromTarget is on. Returns { code, name } or
- * null when the unit should be left alone.
+ * 逐单元方向判定（flip-for-x 的双向开关）：外文单元在 toTarget 开时翻成
+ * 目标语言；已是目标语言的单元在 fromTarget 开时翻成第二语言（英文，
+ * 目标是英文时则为中文）。返回 { code, name }，不翻则 null。
  */
 export function unitTargetFor(text, langAttr, cfg = {}) {
   const targetCode = cfg.targetLang || 'zh-CN';
@@ -128,12 +75,12 @@ export function unitTargetFor(text, langAttr, cfg = {}) {
   const dirs = cfg.directions || {};
   const secondaryCode = targetCode === 'en' ? 'zh-CN' : 'en';
   if (lang === targetFam) {
-    return dirs.fromTarget ? { code: secondaryCode, name: LANG_NAMES[secondaryCode] || secondaryCode } : null;
+    return dirs.fromTarget ? { code: secondaryCode, name: languageName(secondaryCode) } : null;
   }
-  return dirs.toTarget !== false ? { code: targetCode, name: LANG_NAMES[targetCode] || targetCode } : null;
+  return dirs.toTarget !== false ? { code: targetCode, name: languageName(targetCode) } : null;
 }
 
-/** Cache key: the text skeleton, insensitive to links/mentions/whitespace. */
+/** 缓存键：文本骨架，对链接/提及/空白不敏感。 */
 export function skeletonKey(text) {
   return String(text || '')
     .replace(/\[\[L\d+\]\]/g, '')
@@ -142,15 +89,97 @@ export function skeletonKey(text) {
     .replace(/[\s\u200b\ufe0f]+/g, '');
 }
 
-// ---------- DOM: unit extraction ----------
+// ---------- 译文后处理（纯函数） ----------
+
+const SENTENCE_END = new Set(['.', '!', '?', '。', '！', '？', '…']);
+const TRAILING_CLOSERS = /[\s」』"'“”‘’）)】》>]+$/u;
+
+function finalPunctOf(s) {
+  const ch = String(s || '').replace(TRAILING_CLOSERS, '').slice(-1);
+  return SENTENCE_END.has(ch) ? ch : '';
+}
 
 /**
- * Screen-reader-only / invisible elements: display:none, visibility:
- * hidden, or the classic 1px clip pattern (X hides accessible label
- * duplicates this way). Their text mirrors visible content, so any
- * translation pipeline that reads textContent will sweep it in and
- * produce doubled, scrambled strings — it must never be collected,
- * extracted, or rendered.
+ * 模型批量模式下常丢单元的句末标点（原文有句号、译文戛然而止）。
+ * 确定性补回：原文以句子收尾而译文没有时，补目标语言的对应标点。
+ */
+export function ensureFinalPunctuation(source, translated, targetLang = 'zh-CN') {
+  const srcP = finalPunctOf(source);
+  if (!srcP || finalPunctOf(translated)) return translated;
+  const latinStyle = targetLang === 'en' || targetLang === 'ko';
+  const map = latinStyle
+    ? { '。': '.', '！': '!', '？': '?', '…': '...' }
+    : { '.': '。', '!': '！', '?': '？', '…': '……' };
+  return String(translated).replace(/\s+$/, '') + (map[srcP] || srcP);
+}
+
+export function stripTokenLiterals(text) {
+  return String(text || '').replace(/\[\[L\d+\]\]/g, '');
+}
+
+/** 丢弃指向不存在的链接的令牌（模型臆造或过期）。 */
+export function dropStrayTokens(text, linkCount) {
+  return String(text || '').replace(/\[\[L(\d+)\]\]/g, (m, i) => (Number(i) < linkCount ? m : ''));
+}
+
+// ---------- 译文颜色（纯函数 + DOM 采样） ----------
+
+export function parseColor(str) {
+  const m = String(str || '').match(/rgba?\(([^)]+)\)/);
+  if (!m) return null;
+  const parts = m[1].split(',').map((s) => parseFloat(s));
+  if (parts.length < 3 || parts.some((n) => Number.isNaN(n))) return null;
+  return [parts[0], parts[1], parts[2], parts.length > 3 ? parts[3] : 1];
+}
+
+function relLuminance([r, g, b]) {
+  const f = (v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); };
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+
+export function contrastRatio(fgStr, bgStr) {
+  const fg = parseColor(fgStr); const bg = parseColor(bgStr);
+  if (!fg || !bg) return 21;
+  const l1 = relLuminance(fg); const l2 = relLuminance(bg);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+/** fg 对 bg 可读就保留，否则换成必可读的近黑/近白——译文永不融进背景。 */
+export function readableColor(fgStr, bgStr) {
+  if (contrastRatio(fgStr, bgStr) >= 2.6) return fgStr;
+  const bg = parseColor(bgStr);
+  return bg && relLuminance(bg) < 0.35 ? 'rgb(233, 235, 238)' : 'rgb(17, 20, 24)';
+}
+
+/** el 内第一个直接持有可见文本的元素。 */
+function textBearingEl(el) {
+  if (!el) return null;
+  for (const c of el.childNodes) if (c.nodeType === 3 && c.nodeValue.trim()) return el;
+  for (const c of el.children) {
+    const hit = textBearingEl(c);
+    if (hit) return hit;
+  }
+  return el;
+}
+
+/** el 处或向上最近的不透明背景；都没有则页面默认白。 */
+function effectiveBackground(el) {
+  for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+    try {
+      const bg = getComputedStyle(n).backgroundColor;
+      const parsed = parseColor(bg);
+      if (parsed && parsed[3] > 0) return bg;
+    } catch { /* 继续向上 */ }
+  }
+  return 'rgb(255, 255, 255)';
+}
+
+// ---------- 单元收集 ----------
+
+/**
+ * 屏幕阅读器专用/不可见元素（display:none、visibility:hidden、经典 1px
+ * clip 模式——X 用它藏无障碍标签副本）：文本与可见内容镜像，进翻译管线
+ * 必然产生重复乱码，绝不收集、抽取或渲染。
  */
 export function isVisuallyHidden(el) {
   try {
@@ -168,13 +197,10 @@ function isExcluded(el) {
   if (SKIP_TAGS.has(el.tagName)) return true;
   if (isVisuallyHidden(el)) return true;
   if (el.closest('[data-nexora-tr], [data-nexora-inline], [data-nexora-repl], [contenteditable="true"], script, style, noscript')) return true;
-  // Accessibility-only subtrees mirror the visible text for screen
-  // readers; translating them duplicates content (and their clones can
-  // lose the styling that keeps them invisible).
+  // 无障碍专用子树镜像可见文本，翻译它们只会重复内容。
   if (el.closest('[aria-hidden="true"], [hidden]')) return true;
   const cls = typeof el.className === 'string' ? el.className : '';
-  if (/\b(sr-only|visually-?hidden|a11y-hidden|screen-reader)\b/i.test(cls)) return true;
-  return false;
+  return /\b(sr-only|visually-?hidden|a11y-hidden|screen-reader)\b/i.test(cls);
 }
 
 function hasBlockChild(el) {
@@ -188,16 +214,12 @@ function hasBlockChild(el) {
 }
 
 /**
- * Collect translation units:
- *  tier 'block'  — block elements and leaf blocks (no block children)
- *  tier 'inline' — short leaf elements inside links/buttons/labels
+ * 收集单元：tier 'block' 块元素与叶子块；tier 'inline' 链接/按钮/标签内的短串。
+ * 单元绝不嵌套——嵌套意味着同一文本被翻两遍、渲染两遍（X 侧边栏乱码的根源），最小单元胜出。
  */
 export function collectUnits(doc = document) {
   const units = [];
   const seen = new Set();
-  // No nesting, ever: a unit inside a unit (or wrapping one) means the
-  // same text gets translated and rendered twice — the scrambled,
-  // doubled output users saw on X's sidebar cards. Smallest unit wins.
   const nested = (el) => {
     for (let p = el.parentElement; p; p = p.parentElement) if (seen.has(p)) return true;
     for (const s of seen) if (s !== el && el.contains(s)) return true;
@@ -210,28 +232,25 @@ export function collectUnits(doc = document) {
   };
   doc.querySelectorAll(BLOCK_SELECTOR).forEach((el) => {
     if (el.closest('a, button, [role="button"], [role="link"]')) return;
-    if (el.querySelector(BLOCK_SELECTOR)) return; // outer element wins
+    if (el.querySelector(BLOCK_SELECTOR)) return; // 外层胜出
     push(el, 'block');
   });
-  // Leaf blocks: divs/spans holding only inline content (X trend rows,
-  // cards, captions on sites without semantic paragraphs).
+  // 叶子块：只有行内内容的 div/span（X 趋势行、卡片、无语义段落的站点）。
   doc.querySelectorAll('div, span').forEach((el) => {
     if (seen.has(el) || isExcluded(el)) return;
     if (el.closest(BLOCK_SELECTOR)) return;
     if (el.children.length && hasBlockChild(el)) return;
     const text = (el.textContent || '').trim();
     if (text.length < 2 || text.length > 500) return;
-    // must own at least one direct text node (not just wrap other elements)
     if (![...el.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim())) return;
-    // Interactive containers (X uses div[role=button] everywhere) get
-    // the inline tier: their text is replaced, never cloned below.
+    // 交互容器（X 到处用 div[role=button]）走行内层：替换文本，绝不克隆到下方。
     if (el.closest('a, button, [role="button"], [role="link"]')) { push(el, 'inline'); return; }
     push(el, 'block');
   });
   return units;
 }
 
-/** Extract unit text with [[L<n>]] tokens for links (flip-for-x style). */
+/** 抽取单元文本，链接与行内 code 以 [[L<n>]] 令牌表示。 */
 export function extractUnit(el) {
   const links = [];
   let s = '';
@@ -240,8 +259,8 @@ export function extractUnit(el) {
       if (c.nodeType === 3) s += c.nodeValue;
       else if (c.nodeType === 1) {
         if (c.hasAttribute && (c.hasAttribute('data-nexora-tr') || c.hasAttribute('data-nexora-inline'))) continue;
-        if (c.getAttribute && c.getAttribute('aria-hidden') === 'true') continue; // screen-reader mirror text
-        if (isVisuallyHidden(c)) continue; // display:none / 1px-clipped accessible duplicates
+        if (c.getAttribute && c.getAttribute('aria-hidden') === 'true') continue;
+        if (isVisuallyHidden(c)) continue;
         if (c.tagName === 'A' || c.tagName === 'CODE') { s += `[[L${links.length}]]`; links.push(c); }
         else if (c.tagName === 'IMG') s += c.alt || '';
         else if (c.tagName === 'BR') s += '\n';
@@ -253,7 +272,7 @@ export function extractUnit(el) {
   return { text: s.replace(/\s+\n/g, '\n').trim(), links };
 }
 
-// ---------- rendering ----------
+// ---------- 渲染 ----------
 
 function fillWithTokens(container, translated, links) {
   container.textContent = '';
@@ -262,58 +281,15 @@ function fillWithTokens(container, translated, links) {
     const m = part.match(/^\[\[L(\d+)\]$/);
     if (m) {
       const i = Number(m[1]);
-      if (links[i] && !used.has(i)) {
-        used.add(i);
-        container.appendChild(links[i].cloneNode(true));
-      } else if (links[i]) {
-        container.appendChild(document.createTextNode(links[i].textContent || ''));
-      }
-    } else if (part) {
-      container.appendChild(document.createTextNode(part));
-    }
+      if (links[i] && !used.has(i)) { used.add(i); container.appendChild(links[i].cloneNode(true)); }
+      else if (links[i]) container.appendChild(document.createTextNode(links[i].textContent || ''));
+    } else if (part) container.appendChild(document.createTextNode(part));
   }
   links.forEach((a, i) => { if (!used.has(i)) container.append(' ', a.cloneNode(true)); });
 }
 
-const SENTENCE_END = new Set(['.', '!', '?', '。', '！', '？', '…']);
-const TRAILING_CLOSERS = /[\s」』"'“”‘’）)】》>]+$/u;
-
-function finalPunctOf(s) {
-  const t = String(s || '').replace(TRAILING_CLOSERS, '');
-  const ch = t.slice(-1);
-  return SENTENCE_END.has(ch) ? ch : '';
-}
-
-/**
- * Models routinely drop a unit's final punctuation in batch mode (the
- * source ends with a period, the translation just stops). Restore it
- * deterministically: when the source ends a sentence and the translation
- * doesn't, append the target language's matching mark.
- */
-export function ensureFinalPunctuation(source, translated, targetLang = 'zh-CN') {
-  const srcP = finalPunctOf(source);
-  if (!srcP) return translated;
-  if (finalPunctOf(translated)) return translated;
-  const latinStyle = targetLang === 'en' || targetLang === 'ko';
-  const map = latinStyle
-    ? { '。': '.', '！': '!', '？': '?', '…': '...' }
-    : { '.': '。', '!': '！', '?': '？', '…': '……' };
-  return String(translated).replace(/\s+$/, '') + (map[srcP] || srcP);
-}
-
-/** Remove any literal [[L<n>]] tokens from a string (pure, unit-tested). */
-export function stripTokenLiterals(text) {
-  return String(text || '').replace(/\[\[L\d+\]\]/g, '');
-}
-
-/** Drop tokens that point past the unit's real links (model-invented or stale). */
-export function dropStrayTokens(text, linkCount) {
-  return String(text || '').replace(/\[\[L(\d+)\]\]/g, (m, i) => (Number(i) < linkCount ? m : ''));
-}
-
 function scrubTokens(root) {
-  // Belt and braces: whatever path a translation took to the DOM, a raw
-  // [[L<n>]] token must never be what the reader sees.
+  // 兜底：无论译文走哪条路进 DOM，裸 [[L<n>]] 令牌绝不能被读者看到。
   try {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const nodes = [];
@@ -324,70 +300,6 @@ function scrubTokens(root) {
   } catch { /* isolated */ }
 }
 
-/** Parse an rgb()/rgba() computed color into [r, g, b, a]. */
-export function parseColor(str) {
-  const m = String(str || '').match(/rgba?\(([^)]+)\)/);
-  if (!m) return null;
-  const parts = m[1].split(',').map((s) => parseFloat(s));
-  if (parts.length < 3 || parts.some((n) => Number.isNaN(n))) return null;
-  return [parts[0], parts[1], parts[2], parts.length > 3 ? parts[3] : 1];
-}
-
-function relLuminance([r, g, b]) {
-  const f = (v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); };
-  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
-}
-
-/** WCAG contrast ratio between two rgb()/rgba() colors (pure, tested). */
-export function contrastRatio(fgStr, bgStr) {
-  const fg = parseColor(fgStr); const bg = parseColor(bgStr);
-  if (!fg || !bg) return 21;
-  const l1 = relLuminance(fg); const l2 = relLuminance(bg);
-  const hi = Math.max(l1, l2); const lo = Math.min(l1, l2);
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-/**
- * Keep fg when it reads against bg; otherwise fall back to a near-black
- * or near-white that always does (pure, tested). This is the guarantee
- * that a translation can never blend into the page background.
- */
-export function readableColor(fgStr, bgStr) {
-  if (contrastRatio(fgStr, bgStr) >= 2.6) return fgStr;
-  const bg = parseColor(bgStr);
-  const darkBg = bg ? relLuminance(bg) < 0.35 : false;
-  return darkBg ? 'rgb(233, 235, 238)' : 'rgb(17, 20, 24)';
-}
-
-/** First element at or under el that directly holds visible text. */
-function textBearingEl(el) {
-  if (!el) return null;
-  const hasText = (n) => {
-    for (const c of n.childNodes) if (c.nodeType === 3 && c.nodeValue.trim()) return true;
-    return false;
-  };
-  if (hasText(el)) return el;
-  for (const c of el.children) {
-    const hit = textBearingEl(c);
-    if (hit) return hit;
-  }
-  return el;
-}
-
-/** Nearest opaque background at or above el; page default otherwise. */
-function effectiveBackground(el) {
-  let n = el;
-  while (n && n.nodeType === 1) {
-    try {
-      const bg = getComputedStyle(n).backgroundColor;
-      const parsed = parseColor(bg);
-      if (parsed && parsed[3] > 0) return bg;
-    } catch { /* keep walking */ }
-    n = n.parentElement;
-  }
-  return 'rgb(255, 255, 255)';
-}
-
 export function renderBlockUnit(unit, translated, mode) {
   const el = unit.el;
   processedEls.add(el);
@@ -395,19 +307,14 @@ export function renderBlockUnit(unit, translated, mode) {
   out.setAttribute('data-nexora-tr', '');
   out.className = el.className || '';
   out.setAttribute('dir', 'auto');
-  // The translation must read like body text. The glyph color lives on
-  // the text-bearing descendant (on X the container's own color is the
-  // light-theme ink, which vanished into the dark background), so sample
-  // THAT color — then verify it against the effective background and
-  // swap in a readable fallback when the pair would blend together.
+  // 颜色取真正承载文字的后代（X 上容器的 color 是浅色主题墨色，深色页会消失），
+  // 再与有效背景验对比度，不合格换可读兜底色。
   try {
-    const fg = getComputedStyle(textBearingEl(el)).color;
-    out.style.color = readableColor(fg, effectiveBackground(el));
+    out.style.color = readableColor(getComputedStyle(textBearingEl(el)).color, effectiveBackground(el));
   } catch { /* inherit */ }
   fillWithTokens(out, translated, unit.links);
   scrubTokens(out);
-  // In a flex/grid row (X trend rows, card headers) the clone would
-  // become a sibling item and squeeze the original; span the full row.
+  // flex/grid 行里克隆会挤压原文：占满整行。
   try {
     const pd = el.parentElement ? getComputedStyle(el.parentElement).display : '';
     if (pd === 'flex' || pd === 'inline-flex') out.style.flex = '0 0 100%';
@@ -421,23 +328,19 @@ export function renderBlockUnit(unit, translated, mode) {
   return out;
 }
 
-const inlineOriginals = new WeakMap(); // el -> innerHTML before an inline replacement
+const inlineOriginals = new WeakMap(); // el -> 替换前的 innerHTML（供还原）
 
 /**
- * Inline units (short strings in links/buttons/labels) REPLACE their
- * text, in both display modes. The old append-a-suffix rendering is
- * what produced "Show more 显示更多" — original and translation glued
- * together on one line. Element children (icons, badges) are kept:
- * only text nodes are rewritten, the translation lands in the first
- * one. The original innerHTML is snapshotted for restorePage.
+ * 行内单元在两种模式下都替换文本。旧版追加后缀产生过「Show more 显示更多」
+ * 这种原文译文粘连。子元素（图标/徽标）保留：只改文本节点，译文落在第一个。
  */
 export function renderInlineUnit(unit, translated) {
   const el = unit.el;
   processedEls.add(el);
   if (!inlineOriginals.has(el)) inlineOriginals.set(el, el.innerHTML);
   const plain = stripTokenLiterals(String(translated).replace(/\[\[L\d+\]\]/g, (tok) => {
-    const i = Number(tok.match(/\d+/)[0]);
-    return unit.links[i] ? (unit.links[i].textContent || '') : '';
+    const link = unit.links[Number(tok.match(/\d+/)[0])];
+    return link ? (link.textContent || '') : '';
   }));
   const texts = [];
   const walk = (n) => {
@@ -450,9 +353,7 @@ export function renderInlineUnit(unit, translated) {
   if (texts.length) {
     texts[0].nodeValue = plain;
     for (let i = 1; i < texts.length; i += 1) texts[i].nodeValue = '';
-  } else {
-    el.appendChild(document.createTextNode(plain));
-  }
+  } else el.appendChild(document.createTextNode(plain));
   el.setAttribute('data-nexora-repl', '');
   return el;
 }
@@ -480,28 +381,25 @@ export function getTranslateStats() { return { blocked: pageState.blocked, activ
 export function restorePage(doc = (typeof document !== 'undefined' ? document : null)) {
   if (!doc) return { restored: 0 };
   let n = 0;
-  doc.querySelectorAll('[data-nexora-tr], span[data-nexora-inline]').forEach((el) => { el.remove(); n += 1; });
+  doc.querySelectorAll('[data-nexora-tr]').forEach((el) => { el.remove(); n += 1; });
   doc.querySelectorAll('[data-nexora-repl]').forEach((el) => {
     const orig = inlineOriginals.get(el);
     if (orig !== undefined) { el.innerHTML = orig; n += 1; }
     el.removeAttribute('data-nexora-repl');
   });
-  doc.querySelectorAll('[data-nexora-orig]').forEach((el) => {
+  doc.querySelectorAll('[data-nexora-orig], [data-nexora-blocked-orig]').forEach((el) => {
     el.style.removeProperty('display');
     el.removeAttribute('data-nexora-orig');
-  });
-  doc.querySelectorAll('[data-nexora-blocked]').forEach((el) => { el.remove(); n += 1; });
-  doc.querySelectorAll('[data-nexora-blocked-orig]').forEach((el) => {
-    el.style.removeProperty('display');
     el.removeAttribute('data-nexora-blocked-orig');
   });
+  doc.querySelectorAll('[data-nexora-blocked]').forEach((el) => { el.remove(); n += 1; });
   processedEls = new WeakSet();
   pageState.active = false;
   pageState.blocked = 0;
   return { restored: n };
 }
 
-// ---------- main flow ----------
+// ---------- 主流程 ----------
 
 export async function translatePage(settings, doc = (typeof document !== 'undefined' ? document : null), opts = {}) {
   const engine = effectiveEngine(settings);
@@ -510,17 +408,16 @@ export async function translatePage(settings, doc = (typeof document !== 'undefi
   }
   if (!doc) throw new Error('translatePage requires a browser document');
   const incremental = Boolean(opts && opts.incremental);
-  if (!incremental && pageState.active) restorePage(doc); // never stack translations
+  if (!incremental && pageState.active) restorePage(doc); // 绝不叠加翻译
   const cfg = settings.translate || {};
   const mode = cfg.mode || 'bilingual';
 
   const rawUnits = collectUnits(doc);
   const work = [];
   for (const u of rawUnits) {
-    if (incremental && processedEls.has(u.el)) continue; // already translated
-    const extracted = extractUnit(u.el);
-    const links = extracted.links;
-    const text = dropStrayTokens(extracted.text, links.length);
+    if (incremental && processedEls.has(u.el)) continue;
+    const { text: rawText, links } = extractUnit(u.el);
+    const text = dropStrayTokens(rawText, links.length);
     if (!text || text.length < 2) continue;
     const langAttr = (u.el.getAttribute('lang') || (u.el.closest('[lang]') || {}).lang || '');
     const tgt = unitTargetFor(text, langAttr, cfg);
@@ -546,8 +443,7 @@ export async function translatePage(settings, doc = (typeof document !== 'undefi
   function applyResult(u, r) {
     if (!r || !r.text) return;
     if (blockOn && r.abusive) {
-      // Judged a personal attack: hide the original instead of showing
-      // a translation (block units only; inline UI strings are left).
+      // 判为人身攻击：隐藏原文而非展示译文（仅块单元；行内 UI 串不动）。
       if (u.tier === 'block') { try { hideBlockUnit(u); } catch { /* churn */ } }
       return;
     }
@@ -562,10 +458,9 @@ export async function translatePage(settings, doc = (typeof document !== 'undefi
   }
 
   if (engine === 'google') {
-    // Keyless MT: one request per text piece, three at a time. No
-    // protocol to drift, so results land unit by unit.
+    // 免费引擎逐片请求、三路并发：没有协议可漂移，结果逐单元落地。
     let gi = 0;
-    async function gWorker() {
+    const gWorker = async () => {
       while (gi < pending.length) {
         const u = pending[gi]; gi += 1;
         try {
@@ -573,10 +468,9 @@ export async function translatePage(settings, doc = (typeof document !== 'undefi
           applyResult(u, { text, abusive: false });
         } catch (e) { console.warn('[Nexora] google translate failed for a unit', e); }
       }
-    }
+    };
     await Promise.all([gWorker(), gWorker(), gWorker()]);
   } else {
-    // AI providers: batch pending units into @@-protocol requests.
     const batches = [];
     let cur = [];
     let len = 0;
@@ -587,16 +481,14 @@ export async function translatePage(settings, doc = (typeof document !== 'undefi
     if (cur.length) batches.push(cur);
 
     let seq = 0;
-    async function runBatch(batch) {
-      const items = batch.map((u) => ({ id: seq++, unit: u }));
-      const byId = new Map(items.map((x) => [x.id, x.unit]));
-      const results = await translateBatchWithFailover(settings, items.map((x) => ({ id: x.id, text: x.unit.text, langName: x.unit.langName })), undefined, { block: blockOn });
-      for (const [id, r] of results) applyResult(byId.get(id), r);
-    }
     let bi = 0;
-    async function worker() {
-      while (bi < batches.length) { const b = batches[bi]; bi += 1; await runBatch(b); }
-    }
+    const runBatch = async (batch) => {
+      const byId = new Map();
+      const items = batch.map((u) => { const id = seq++; byId.set(id, u); return { id, text: u.text, langName: u.langName }; });
+      const results = await translateBatchWithFailover(settings, items, undefined, { block: blockOn });
+      for (const [id, r] of results) applyResult(byId.get(id), r);
+    };
+    const worker = async () => { while (bi < batches.length) { const b = batches[bi]; bi += 1; await runBatch(b); } };
     await Promise.all([worker(), worker()]);
   }
 
@@ -604,21 +496,10 @@ export async function translatePage(settings, doc = (typeof document !== 'undefi
   return { translated: done, total, engine, blocked: pageState.blocked, capped: rawUnits.length > total && total >= MAX_UNITS };
 }
 
-export async function togglePage(settings, doc = (typeof document !== 'undefined' ? document : null)) {
-  if (pageState.active) {
-    const r = restorePage(doc);
-    return { toggled: 'off', ...r };
-  }
-  const r = await translatePage(settings, doc);
-  return { toggled: 'on', ...r };
-}
-
-// ---------- per-site auto mode ----------
-// Once the user turns translation on for a site, it stays on for that
-// hostname (settings.translate.autoSites): the first pass translates
-// what's on screen, and a MutationObserver feeds every later change —
-// infinite-scroll loads, SPA route swaps, lazy comments — through the
-// incremental path, which only touches elements not yet translated.
+// ---------- 本站自动翻译 ----------
+// 用户为某站开启后，该域名保持开启（settings.translate.autoSites）：首遍翻
+// 当前屏幕，MutationObserver 把后续变化（无限滚动、SPA 换页、懒加载评论）
+// 走增量路径，只碰没翻过的元素。
 
 const autoState = { on: false, observer: null, timer: null, running: false };
 
@@ -633,8 +514,7 @@ function scheduleAutoPass(settings, doc) {
     try { await translatePage(settings, doc, { incremental: true }); }
     catch (e) { console.warn('[Nexora] auto translate pass failed', e); }
     autoState.running = false;
-    // Mutations that arrived while this pass ran get one follow-up pass.
-    scheduleAutoPass(settings, doc);
+    scheduleAutoPass(settings, doc); // 本遍期间来的变化再补一遍
   }, 800);
 }
 
@@ -655,9 +535,4 @@ export function stopAutoTranslate(doc = (typeof document !== 'undefined' ? docum
   if (autoState.observer) { try { autoState.observer.disconnect(); } catch { /* ignore */ } autoState.observer = null; }
   if (autoState.timer) { clearTimeout(autoState.timer); autoState.timer = null; }
   return restorePage(doc);
-}
-
-export function initTranslate(settings) {
-  // Translation is user-triggered (popup / context menu / Alt+F), not automatic on load.
-  return { translatePage: () => translatePage(settings), togglePage: () => togglePage(settings) };
 }

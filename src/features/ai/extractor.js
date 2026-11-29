@@ -1,7 +1,4 @@
-// Self-written article extractor.
-// Pure string -> structure logic is exported for Node tests; DOM entry is guarded.
-
-const BLOCK_TAGS = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'BLOCKQUOTE', 'TD', 'TH', 'PRE']);
+// 正文提取（自写）。纯字符串逻辑导出供测试；DOM 入口走密度最高的候选节点。
 
 export function stripTags(html) {
   return String(html || '')
@@ -21,14 +18,12 @@ export function textDensity(htmlFragment) {
   const linkText = (String(htmlFragment || '').match(/<a[^>]*>([\s\S]*?)<\/a>/gi) || [])
     .map((m) => stripTags(m)).join(' ');
   if (!text.length) return 0;
-  return text.length - linkText.length; // link-heavy blocks score lower
+  return text.length - linkText.length; // 链接密集的块得分更低
 }
 
 /**
- * Parse an HTML string into a simple block structure.
- * Returns { title, blocks: [{type, level?, text, href?, src?, alt?, rows?}] , complete, textLength }
- * This is a heuristic parser for tests / simple pages; the DOM path below
- * handles live pages.
+ * HTML 字符串 -> 块结构 { title, blocks, textLength, complete, completenessNote }。
+ * 启发式解析，供测试与简单页面；实时页面走下面的 DOM 路径。
  */
 export function extractFromHtml(html, sourceUrl = '') {
   const src = String(html || '');
@@ -53,7 +48,6 @@ export function extractFromHtml(html, sourceUrl = '') {
       }
       if (rows.length) blocks.push({ type: 'table', rows });
     } else if (tag === 'a') {
-      // Standalone links only; inline links stay inside paragraphs.
       const text = stripTags(inner);
       const href = m[2] || (m[0].match(/href="([^"]*)"/i) || [])[1] || '';
       if (text && href && inner.trim() === text) blocks.push({ type: 'link', text, href });
@@ -68,19 +62,18 @@ export function extractFromHtml(html, sourceUrl = '') {
     sourceUrl,
     blocks,
     textLength,
-    // Heuristic completeness signal: very short extraction is likely incomplete.
+    // 启发式完整性：提取过短大概率不完整，调用方必须标注。
     complete: textLength >= 200,
     completenessNote: textLength >= 200 ? '' : 'Extracted text is short; the page content may be incomplete.',
   };
 }
 
-/** Score a DOM element by text density; returns the best main-content candidate. */
+/** 按文本密度选正文候选节点。 */
 export function pickMainNode(root) {
   if (!root || typeof root.querySelectorAll !== 'function') return null;
   let best = null;
   let bestScore = -1;
-  const candidates = root.querySelectorAll('article, main, section, div');
-  candidates.forEach((el) => {
+  root.querySelectorAll('article, main, section, div').forEach((el) => {
     const score = textDensity(el.innerHTML || '');
     if (score > bestScore) { bestScore = score; best = el; }
   });
@@ -95,5 +88,3 @@ export function extractFromDocument(doc, sourceUrl = '') {
   if (!result.title && doc.title) result.title = doc.title;
   return result;
 }
-
-export { BLOCK_TAGS };

@@ -1,5 +1,5 @@
-// Media sniffer: DOM tags + Performance entries.
-// Identifies directly reachable media only. DRM / protected content is never handled.
+// 媒体嗅探：DOM 标签 + Performance 条目（background 另有 webRequest 一路）。
+// 只识别可直接定位的媒体；blob:/data: 与 DRM 内容不处理。面板只用计数。
 
 const EXT_TYPES = Object.freeze({
   mp4: 'video', webm: 'video', mov: 'video', mkv: 'video',
@@ -9,16 +9,15 @@ const EXT_TYPES = Object.freeze({
 
 export function classifyResource(url) {
   if (!url || typeof url !== 'string') return null;
-  if (url.startsWith('blob:') || url.startsWith('data:')) return null; // not directly downloadable here
+  if (url.startsWith('blob:') || url.startsWith('data:')) return null;
   let pathname = url;
   let params = null;
   try { const u = new URL(url); pathname = u.pathname; params = u.searchParams; } catch { /* keep raw */ }
   const lower = url.toLowerCase();
-  // Streaming manifests can hide anywhere in the URL (signed CDN links).
+  // 流媒体清单可藏在 URL 任意位置（签名 CDN 链接）。
   if (lower.includes('.m3u8')) return { url, ext: 'm3u8', format: 'm3u8', kind: 'stream' };
   if (lower.includes('.mpd')) return { url, ext: 'mpd', format: 'dash', kind: 'stream' };
-  // Segmented players (e.g. YouTube) expose media via a mime parameter
-  // instead of a file extension; those URLs are stream segments.
+  // 分段播放器（如 YouTube）用 mime 参数而非扩展名暴露媒体，那些是流分段。
   const mime = params ? String(params.get('mime') || '').toLowerCase() : '';
   if (mime.startsWith('video/') || mime.startsWith('audio/')) {
     const subtype = mime.split('/')[1] || 'stream';
@@ -27,8 +26,7 @@ export function classifyResource(url) {
   const ext = (pathname.split('.').pop() || '').toLowerCase().split(/[?#]/)[0];
   const kind = EXT_TYPES[ext];
   if (!kind) return null;
-  const format = ext === 'mpd' ? 'dash' : ext;
-  return { url, ext, format, kind };
+  return { url, ext, format: ext === 'mpd' ? 'dash' : ext, kind };
 }
 
 export function dedupeResources(list) {
@@ -40,28 +38,20 @@ export function dedupeResources(list) {
   return [...seen.values()];
 }
 
-export function scanDomMedia(doc) {
-  if (!doc || typeof doc.querySelectorAll !== 'function') return [];
+export function collectMedia(doc) {
   const urls = [];
-  doc.querySelectorAll('video, audio, source').forEach((el) => {
-    const u = el.currentSrc || el.src;
-    if (u) urls.push(u);
-  });
-  return dedupeResources(urls);
-}
-
-export function scanPerformance() {
-  const urls = [];
+  if (doc && typeof doc.querySelectorAll === 'function') {
+    doc.querySelectorAll('video, audio, source').forEach((el) => {
+      const u = el.currentSrc || el.src;
+      if (u) urls.push(u);
+    });
+  }
   try {
     if (typeof performance !== 'undefined' && performance.getEntriesByType) {
       for (const e of performance.getEntriesByType('resource')) if (e.name) urls.push(e.name);
     }
   } catch { /* ignore */ }
   return dedupeResources(urls);
-}
-
-export function collectMedia(doc) {
-  return dedupeResources([...scanDomMedia(doc), ...scanPerformance()]);
 }
 
 export function observeMedia(onFound) {
@@ -80,14 +70,10 @@ export function observeMedia(onFound) {
   let po = null;
   try {
     if (typeof PerformanceObserver !== 'undefined') {
-      po = new PerformanceObserver((list) => {
-        push(dedupeResources(list.getEntries().map((e) => e.name)));
-      });
-      // buffered: also deliver resource entries recorded before this
-      // observer was created (page media often loads before the
-      // content script runs at document_idle).
+      po = new PerformanceObserver((list) => push(dedupeResources(list.getEntries().map((e) => e.name))));
+      // buffered：补发观察者建立之前的资源条目（页面媒体常在内容脚本前加载）。
       po.observe({ type: 'resource', buffered: true });
     }
-  } catch { /* PerformanceObserver unsupported: DOM scan only */ }
+  } catch { /* 不支持 PerformanceObserver 时仅 DOM 扫描 */ }
   return { list: () => [...found.values()], stop: () => { try { po && po.disconnect(); } catch { /* ignore */ } } };
 }

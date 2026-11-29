@@ -1,6 +1,5 @@
-// Video playback speed control.
-// Pure rate logic is exported for Node tests; DOM wiring is guarded.
-// Decision (see TECHNICAL_PLAN 5.5): A = -0.1, D = +0.1, S = toggle 1.0 <-> last rate.
+// 视频倍速：A −0.1、D +0.1、S 在 1.0 与上次速度间切换（键位可在设置页改）。
+// 纯倍率逻辑导出供测试；DOM 接线有守卫。
 
 export const MIN_RATE = 0.1;
 export const MAX_RATE = 4.0;
@@ -14,28 +13,21 @@ export function nextRate(current, delta) {
   return clampRate((Number(current) || 1.0) + delta);
 }
 
-/** S key: at 1.0 -> go to lastRate; otherwise remember current and go to 1.0. */
+/** S 键：1.0 时回上次速度；否则记住当前并回 1.0。 */
 export function toggleRate(current, lastRate) {
   const cur = clampRate(current);
   const last = clampRate(lastRate || 1.0);
-  if (cur === 1.0) return { rate: last === 1.0 ? 1.0 : last, lastRate: last };
+  if (cur === 1.0) return { rate: last, lastRate: last };
   return { rate: 1.0, lastRate: cur };
 }
 
 export function isEditableTarget(target) {
   if (!target) return false;
   const tag = String(target.tagName || '').toUpperCase();
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  if (target.isContentEditable) return true;
-  return false;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(target.isContentEditable);
 }
 
-/** Pure version for tests: descriptor = { tagName, isContentEditable } */
-export function shouldIgnoreKeyEvent(descriptor) {
-  return isEditableTarget(descriptor);
-}
-
-let state = { rate: 1.0, lastRate: 1.0, keys: { decrease: 'a', toggle: 's', increase: 'd' }, step: 0.1 };
+const state = { rate: 1.0, lastRate: 1.0, keys: { decrease: 'a', toggle: 's', increase: 'd' }, step: 0.1 };
 let osdEl = null;
 
 function showOsd(rate) {
@@ -51,7 +43,7 @@ function showOsd(rate) {
     osdEl.style.display = 'block';
     clearTimeout(showOsd._t);
     showOsd._t = setTimeout(() => { if (osdEl) osdEl.style.display = 'none'; }, 1200);
-  } catch { /* OSD is best-effort */ }
+  } catch { /* OSD 尽力而为 */ }
 }
 
 export function applyRate(rate) {
@@ -91,7 +83,7 @@ export function initVideoSpeed(settings, onRateChange) {
     }
   };
   document.addEventListener('keydown', onKey, true);
-  // Apply persisted rate to dynamically added videos.
+  // 动态新增的 video 也跟上已保存倍率。
   const mo = new MutationObserver(() => {
     document.querySelectorAll('video').forEach((v) => {
       if (v.playbackRate !== state.rate) { try { v.playbackRate = state.rate; } catch { /* ignore */ } }

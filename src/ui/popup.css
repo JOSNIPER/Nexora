@@ -1,7 +1,6 @@
-/* Nexora panel — page layout on top of theme.css.
-   Since v0.1.13 this page renders in the browser's right side panel:
-   fluid width (the user can resize the panel), content in a rounded
-   frame card: white outer area, 20px corners. */
+/* Nexora 面板布局（在 theme.css 之上）。渲染在悬浮窗里
+   （chrome.windows popup，400×660）：内容放在圆角 frame 卡里，
+   白色外围、20px 圆角。 */
 html { background: #FFFFFF; }
 body { width: auto; min-width: 300px; padding: 8px; font-size: 14px; line-height: 1.5; background: #FFFFFF; background-image: none; }
 .frame {
@@ -13,73 +12,47 @@ body { width: auto; min-width: 300px; padding: 8px; font-size: 14px; line-height
   padding: 14px 14px 10px;
 }
 
-.top-actions { display: flex; align-items: center; gap: 6px; }
+.brand { display: flex; align-items: center; gap: 8px; }
+.pill-btn { cursor: pointer; font-family: inherit; border: none; }
+.pill.off { background: var(--seg-inner); color: var(--muted); }
 
 .hero { display: flex; align-items: center; gap: 14px; padding: 16px 4px 12px; }
 .hero-num { font-size: 44px; font-weight: 800; line-height: 1; letter-spacing: -1px; }
-.hero-meta { display: flex; flex-direction: column; gap: 2px; }
-.hero-label { font-size: 13px; font-weight: 600; }
+.hero-text { display: flex; flex-direction: column; gap: 2px; }
+.hero-title { font-size: 13px; font-weight: 600; }
 .hero-sub { font-size: 12px; color: var(--muted); }
 
 .tabs { margin-bottom: 12px; }
-.tabpanel.hidden { display: none; }
 
-.actions-card { padding: 14px 16px; margin-bottom: 12px; }
-.action-main { width: 100%; }
-.action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
-.action-grid .btn-ghost:last-child { grid-column: span 2; }
-.actions-card .hint { margin: 10px 0 2px; }
-
-.media-card { padding-top: 10px; }
-.media-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 6px; }
-.media-list { list-style: none; margin: 0; padding: 0; }
-.media-list li {
-  display: flex; align-items: center; gap: 8px;
-  padding: 8px 0; border-top: 1px solid var(--line);
-}
-.media-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
-.media-fmt {
-  flex: none; font-size: 11px; font-weight: 700; color: var(--ink);
-  background: var(--seg-inner); border-radius: 6px; padding: 2px 6px; text-transform: uppercase;
-}
-.media-empty { color: var(--muted); font-size: 12px; }
-
-footer { padding: 8px 2px 2px; }
-footer .status:empty { display: none; }
-
-/* translate on/off state on the main button (v0.1.12) */
-.tr-state { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 8px; margin-left: 6px; background: #FFD23F; color: #1A1A18; }
-.tr-state.off { background: rgba(255,255,255,.25); color: inherit; font-weight: 600; }
-
-/* summary result panel (v0.1.12): the full summary lives here, scrollable,
-   instead of being squeezed into the one-line status */
-.summary-card { padding: 12px 16px; margin-bottom: 12px; }
-.summary-card.hidden { display: none; }
-.summary-text { max-height: 280px; overflow: auto; white-space: pre-wrap; font-size: 12.5px; line-height: 1.65; }
-
-/* v0.1.16 three-tab panel: buttons, cards, rows */
-.brand { display: flex; align-items: center; gap: 8px; }
-.hero-text { display: flex; flex-direction: column; gap: 2px; }
-.hero-title { font-size: 13px; font-weight: 600; }
 .card { margin-bottom: 12px; }
 .card-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 6px; }
 .card-head h2 { font-size: 14px; margin: 0; }
+
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 999px; padding: 9px 14px; font-size: 13.5px; font-weight: 600; cursor: pointer; font-family: inherit; }
 .btn:hover { border-color: var(--ink); }
 .btn-block { width: 100%; margin-bottom: 8px; }
 .btn-primary { background: var(--ink); color: #fff; border-color: var(--ink); }
-.btn-tag { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 8px; background: #FFD23F; color: #1A1A18; }
-.btn-tag.off { background: rgba(255,255,255,.25); color: inherit; font-weight: 600; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
 .grid2 .btn { margin-bottom: 0; }
-.grid2 { margin-bottom: 8px; }
 .mini { flex: none; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 999px; padding: 4px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer; font-family: inherit; }
 .mini:hover { border-color: var(--ink); }
+
 .row-sub { font-size: 12px; color: var(--muted); line-height: 1.45; }
 .tr-select { max-width: 130px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; font: inherit; font-size: 13px; background: #fff; color: var(--ink); }
+
+/* 总结结果在面板内可滚动展示，不挤状态行 */
 .summary-body { max-height: 300px; overflow: auto; white-space: pre-wrap; font-size: 12.5px; line-height: 1.65; }
-.media-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
-.pill-btn { cursor: pointer; font-family: inherit; }
-.pill.off { background: var(--seg-inner); color: var(--muted); }
+
 .status { padding: 4px 2px 2px; }
 [hidden] { display: none !important; }
+
+/* 本站翻译开关：胶囊按钮本体显示开/关，不是状态文字 */
+.tr-flex { display: flex; gap: 8px; align-items: stretch; }
+.tr-flex .btn { flex: 1; }
+.tgl-pill {
+  flex: none; min-width: 52px; border: 1px solid var(--line); cursor: pointer;
+  background: var(--seg-inner); color: var(--muted);
+  font: inherit; font-size: 13px; font-weight: 700;
+  border-radius: 999px; padding: 5px 14px;
+}
+.tgl-pill.on { background: #FFD23F; border-color: #FFD23F; color: #1A1A18; }

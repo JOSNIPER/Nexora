@@ -1,6 +1,5 @@
-// Clipping export: Markdown only. The downloaded file is named after the
-// page title. HTML / PDF / DOCX export are out of scope (HTML removed
-// 2026-11-29 at the user's request; PDF/DOCX removed earlier).
+// 保存为 MD：正文块 -> Markdown，直接下载，文件名用页面标题。
+// HTML / PDF / DOCX 导出不做（用户历次决定）。
 
 export function blocksToMarkdown(blocks, meta = {}) {
   const lines = [];
@@ -20,12 +19,11 @@ export function blocksToMarkdown(blocks, meta = {}) {
   return lines.join('\n').trim() + '\n';
 }
 
-export function markdownFrontmatter(meta = {}) {
-  const esc = (v) => String(v || '').replace(/"/g, '\\"');
-  return ['---', `title: "${esc(meta.title)}"`, `source: "${esc(meta.sourceUrl)}"`, `clipped: "${esc(meta.clippedAt || new Date().toISOString())}"`, '---', ''].join('\n');
+export function safeName(title) {
+  return String(title || 'nexora-clip').replace(/[\\/:*?"<>|]+/g, '-').trim().slice(0, 80) || 'nexora-clip';
 }
 
-/** Real download via Blob + anchor / chrome.downloads when available. Browser-only. */
+/** Blob + a[download] 触发真实下载（浏览器专用）。 */
 export function downloadText(filename, text, mime = 'text/plain') {
   if (typeof document === 'undefined') throw new Error('downloadText requires a browser document');
   const blob = new Blob([text], { type: `${mime};charset=utf-8` });
@@ -38,10 +36,5 @@ export function downloadText(filename, text, mime = 'text/plain') {
 }
 
 export function exportAsMarkdown(article) {
-  const md = markdownFrontmatter(article) + blocksToMarkdown(article.blocks, article);
-  return downloadText(`${safeName(article.title)}.md`, md, 'text/markdown');
-}
-
-export function safeName(title) {
-  return String(title || 'nexora-clip').replace(/[\\/:*?"<>|]+/g, '-').trim().slice(0, 80) || 'nexora-clip';
+  return downloadText(`${safeName(article.title)}.md`, blocksToMarkdown(article.blocks, article), 'text/markdown');
 }

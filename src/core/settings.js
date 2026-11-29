@@ -1,87 +1,52 @@
-// Settings: defaults + chrome.storage read/write.
-// Pure defaults are exported so Node tests / non-extension contexts can use them.
+// Settings: defaults + chrome.storage.local read/write (via background).
+// Stored under one key; loadSettings deep-merges stored values over defaults.
 
-export const DEFAULT_SETTINGS = Object.freeze({
-  features: {
-    translate: true,
-    aiSummary: true,
-    clip: true,
-    videoSpeed: true,
-    videoSnapshot: true,
-    hider: true,
-    mediaSniffer: true,
-  },
+export const DEFAULT_SETTINGS = {
   translate: {
     targetLang: 'zh-CN',
-    sourceLang: 'auto',
-    mode: 'bilingual', // 'bilingual' (对照) | 'replace' (覆盖)
-    autoSites: [], // hostnames where translation stays on: new content auto-translates
-    toggleKey: 'f', // Alt + this key toggles translation for the current site
-    engine: 'google', // 'google' keyless MT (reliable default) | 'ai' the configured LLM providers
-    // flip-for-x style reading controls (v0.1.16), generalized to the web:
-    directions: { toTarget: true, fromTarget: false }, // foreign -> target / target -> English
-    chineseScript: 'off', // 'off' | 'simp' | 'trad' — local conversion of Chinese output
-    blockAbusive: false, // hide units the model judges as personal attacks
-    replyLang: 'follow', // input-box translation: 'follow' | 'en' | 'target'
-    skipSites: [], // hostnames where translation is fully disabled
-    providers: [], // [{ id, name, baseURL, apiKey, model }]
-    activeProviderId: '',
+    mode: 'bilingual', // 'bilingual' 对照 | 'replace' 覆盖
+    engine: 'google', // 'google' 免费无 Key（默认）| 'ai' 下面的供应商链
+    directions: { toTarget: true, fromTarget: false }, // 外文→目标 / 目标→外文
+    chineseScript: 'off', // 'off' | 'simp' | 'trad'，本地转换不调模型
+    blockAbusive: false, // 谩骂隐藏（仅 AI 引擎）
+    replyLang: 'follow', // 输入框右键翻译：'follow' | 'en' | 'target'
+    autoSites: [], // 本站自动翻译的域名
+    skipSites: [], // 不翻译名单
+    toggleKey: 'f', // Alt + 此键开关本站翻译
+    providers: [], // [{ id, name, baseURL, apiKey, model }]，顺序即优先级
   },
   videoSpeed: {
     keys: { decrease: 'a', toggle: 's', increase: 'd' },
     step: 0.1,
-    min: 0.1,
-    max: 4.0,
     lastRate: 1.0,
     currentRate: 1.0,
   },
   hider: {
-    rulesByDomain: {}, // { [hostname]: string[] /* CSS selectors */ }
+    rulesByDomain: {}, // { [hostname]: string[] CSS selectors }
     presetRulesEnabled: false,
   },
-  ai: {
-    providerId: '', // falls back to translate.activeProviderId
-  },
-  // Mister Download Manager remote control (v0.1.17): the in-player
-  // download button hands the page URL to MDM's HTTPS api/add. The
-  // token comes from a one-time pairing (see features/media/mdm.js).
-  mdm: {
-    base: 'https://127.0.0.1:8463',
-    token: '',
-    deviceName: 'Nexora',
-  },
-});
-
-function storageArea() {
-  try {
-    return typeof chrome !== 'undefined' && chrome.storage ? chrome.storage.local : null;
-  } catch {
-    return null;
-  }
-}
+};
 
 export function mergeSettings(base, patch) {
   if (!patch || typeof patch !== 'object') return { ...base };
   const out = { ...base };
   for (const [k, v] of Object.entries(patch)) {
-    if (v && typeof v === 'object' && !Array.isArray(v) && base[k] && typeof base[k] === 'object') {
-      out[k] = mergeSettings(base[k], v);
-    } else {
-      out[k] = v;
-    }
+    out[k] = v && typeof v === 'object' && !Array.isArray(v) && base[k] && typeof base[k] === 'object'
+      ? mergeSettings(base[k], v)
+      : v;
   }
   return out;
 }
 
 export function migrateSettings(settings) {
-  // v0.1.1 and earlier used a single `ai` switch for summary + clipping.
-  const f = settings && settings.features;
-  if (f && typeof f.ai === 'boolean') {
-    if (typeof f.aiSummary !== 'boolean') f.aiSummary = f.ai;
-    if (typeof f.clip !== 'boolean') f.clip = f.ai;
-    delete f.ai;
-  }
+  // v0.1.19 起没有功能开关：旧版本存下的 features 整块丢弃。
+  if (settings && typeof settings === 'object') delete settings.features;
   return settings;
+}
+
+function storageArea() {
+  try { return typeof chrome !== 'undefined' && chrome.storage ? chrome.storage.local : null; }
+  catch { return null; }
 }
 
 export async function loadSettings() {
@@ -97,19 +62,11 @@ export async function loadSettings() {
 }
 
 export async function saveSettings(patch) {
-  const current = await loadSettings();
-  const next = mergeSettings(current, patch || {});
+  const next = mergeSettings(await loadSettings(), patch || {});
   const area = storageArea();
   if (area) {
-    try {
-      await area.set({ nexoraSettings: next });
-    } catch (err) {
-      console.warn('[Nexora] saveSettings failed', err);
-    }
+    try { await area.set({ nexoraSettings: next }); }
+    catch (err) { console.warn('[Nexora] saveSettings failed', err); }
   }
   return next;
-}
-
-export function isFeatureEnabled(settings, name) {
-  return Boolean(settings && settings.features && settings.features[name]);
 }

@@ -26,12 +26,14 @@
     <nav class="tabs" role="tablist">
       <button class="tab active" data-tab="page" type="button">本页</button>
       <button class="tab" data-tab="translate" type="button">翻译服务</button>
-      <button class="tab" data-tab="features" type="button">功能开关</button>
     </nav>
 
     <section id="panel-page">
       <div class="card">
-        <button class="btn btn-primary btn-block" data-action="translate" type="button">翻译此页 <span class="btn-tag tr-state">本站未开启</span></button>
+        <div class="tr-flex">
+          <button class="btn btn-primary btn-block" data-action="translate" type="button">翻译此页</button>
+          <button class="tgl-pill" id="site-toggle" type="button" aria-pressed="false">关</button>
+        </div>
         <div class="grid2">
           <button class="btn btn-block" data-action="summarize" type="button">总结全文</button>
           <button class="btn btn-block" data-action="snapshot" type="button">截取视频帧</button>
@@ -54,8 +56,8 @@
     <section id="panel-translate" hidden>
       <div class="card">
         <div class="row">
-          <div><div class="row-title">本站翻译</div><div class="row-sub tr-state-text">本站未开启</div></div>
-          <button class="mini" data-action="translate" type="button">开关</button>
+          <div><div class="row-title">本站翻译</div><div class="row-sub">开启后，本站新出现的内容自动翻译</div></div>
+          <button class="tgl-pill" id="site-toggle-2" type="button" aria-pressed="false">关</button>
         </div>
         <div class="row">
           <div><div class="row-title">本站不翻译</div><div class="row-sub">加进名单的站，手动和自动都不翻</div></div>
@@ -101,7 +103,7 @@
           </div>
         </div>
         <div class="row">
-          <div><div class="row-title">屏蔽脏话谩骂</div><div class="row-sub">人身攻击类内容直接隐藏（仅 AI 引擎）</div></div>
+          <div><div class="row-title">屏蔽脏话谩骂</div><div class="row-sub">人身攻击类内容直接隐藏（仅 AI 引擎）<span id="blocked-note"></span></div></div>
           <label class="tgl-wrap"><input class="tgl-input" type="checkbox" id="chk-block"><span class="tgl"></span></label>
         </div>
         <div class="row">
@@ -121,13 +123,6 @@
         </div>
         <div id="provider-list"></div>
         <p class="hint">第一个是首选，挂了自动用下一个。总结全文也用这份名单。</p>
-      </div>
-    </section>
-
-    <section id="panel-features" hidden>
-      <div class="card">
-        <div id="feature-list"></div>
-        <p class="hint">关掉的功能不会在这页运行，也不会发任何请求。</p>
       </div>
     </section>
 
