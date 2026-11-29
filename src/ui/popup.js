@@ -89,7 +89,8 @@ async function runAction(action) {
     if (!tabId) throw new Error('找不到当前标签页');
     const res = await chrome.tabs.sendMessage(tabId, { type: 'nexora/action', action });
     if (!res || !res.ok) throw new Error((res && res.error) || '这一步没做成');
-    if (action === 'summarize' && res.data && res.data.summary) setStatus(res.data.summary.slice(0, 600));
+    if (action === 'translate' && res.data) setStatus(`翻译完了：${res.data.translated}/${res.data.total} 段${res.data.capped ? '（页面太长，先翻了前 600 段，滚动后再点一次可继续）' : ''}`);
+    else if (action === 'summarize' && res.data && res.data.summary) setStatus(res.data.summary.slice(0, 600));
     else if (action === 'pick-hide') setStatus('在页面上点一下要藏的东西就行，点错了去设置里删规则');
     else setStatus('好了');
   } catch (err) {

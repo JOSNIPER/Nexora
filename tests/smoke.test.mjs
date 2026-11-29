@@ -88,6 +88,7 @@ test('translate: skip rules', () => {
   assert.equal(shouldSkipNode({ tagName: 'P', text: 'hello' }), false);
   assert.equal(shouldSkipNode({ tagName: 'P', text: '   ' }), true);
   assert.equal(shouldSkipNode({ tagName: 'P', text: 'hi', alreadyTranslated: true }), true);
+  assert.equal(shouldSkipNode({ tagName: 'SPAN', text: '译文', inTranslation: true }), true);
 });
 
 test('settings: defaults and deep merge', () => {
