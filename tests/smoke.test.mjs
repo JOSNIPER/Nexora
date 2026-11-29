@@ -7,7 +7,8 @@ import { generateSelector, isSafeSelector } from '../src/features/hider/hider.js
 import { nextRate, toggleRate, clampRate, shouldIgnoreKeyEvent } from '../src/features/video/speed.js';
 import { classifyResource, dedupeResources } from '../src/features/media/sniffer.js';
 import { shouldSkipNode, needsTranslation, skeletonKey } from '../src/features/translate/translate.js';
-import { parseBatchResponse, callWithFailover, orderedProviders } from '../src/features/translate/providers.js';
+import { parseBatchResponse, buildBatchUserMsg, stripLeak, callWithFailover, orderedProviders } from '../src/features/translate/providers.js';
+import { parsePlaylist } from '../src/features/media/hls.js';
 import { DEFAULT_SETTINGS, mergeSettings, migrateSettings } from '../src/core/settings.js';
 
 test('extractor: HTML -> structure keeps headings, paragraphs and list items', () => {
@@ -129,6 +130,42 @@ test('providers: failover follows list order', async () => {
   assert.equal(r.provider.id, 'p2');
 });
 
+test('providers: batch protocol hardening (flip-for-x prompts)', () => {
+  // Echoed input headers are accepted instead of dropping the unit.
+  const echoed = parseBatchResponse('@@0 into Simplified Chinese\n你好世界\n@@1 OK\n第二段', [0, 1]);
+  assert.equal(echoed.get(0), '你好世界');
+  assert.equal(echoed.get(1), '第二段');
+  // A translated copy of the trailing reminder is stripped from the last unit.
+  const leaked = parseBatchResponse('@@0 OK\n正文内容（Header first: "@@0 OK". Then unit 0 in Simplified Chinese.）', [0]);
+  assert.equal(leaked.get(0), '正文内容');
+  assert.equal(stripLeak('abc\nHeader first: "@@3 OK" then unit 3'), 'abc');
+  // The user message carries the per-unit reminder trailer.
+  const msg = buildBatchUserMsg([{ id: 0, text: 'Hello', langName: 'Simplified Chinese' }]);
+  assert.match(msg, /^@@0 into Simplified Chinese\nHello/);
+  assert.match(msg, /Header first: "@@0 OK"\. Then unit 0 in Simplified Chinese\./);
+});
+
+test('hls: playlist parsing (master / fmp4 / ts / encrypted / live)', () => {
+  const master = parsePlaylist('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nlow.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2400000\nhi.m3u8\n', 'https://cdn.example.com/root/main.m3u8');
+  assert.equal(master.isMaster, true);
+  assert.equal(master.variants.length, 2);
+  assert.equal(master.variants[1].url, 'https://cdn.example.com/root/hi.m3u8');
+  const fmp4 = parsePlaylist('#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\n#EXTINF:4,\nseg1.m4s\n#EXTINF:4,\nseg2.m4s\n#EXT-X-ENDLIST\n', 'https://cdn.example.com/v/list.m3u8');
+  assert.equal(fmp4.isFmp4, true);
+  assert.equal(fmp4.initUrl, 'https://cdn.example.com/v/init.mp4');
+  assert.equal(fmp4.segments.length, 2);
+  assert.equal(fmp4.hasEndList, true);
+  const ts = parsePlaylist('#EXTM3U\n#EXTINF:4,\na.ts\n#EXT-X-ENDLIST\n', 'https://cdn.example.com/v/list.m3u8');
+  assert.equal(ts.isFmp4, false);
+  assert.equal(ts.encrypted, false);
+  const enc = parsePlaylist('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="k.key"\n#EXTINF:4,\na.ts\n#EXT-X-ENDLIST\n', 'https://cdn.example.com/v/list.m3u8');
+  assert.equal(enc.encrypted, true);
+  assert.equal(enc.keyMethod, 'AES-128');
+  const live = parsePlaylist('#EXTM3U\n#EXTINF:4,\na.ts\n', 'https://cdn.example.com/v/list.m3u8');
+  assert.equal(live.hasEndList, false);
+  assert.throws(() => parsePlaylist('not a playlist', 'https://x/'), /M3U8/);
+});
+
 test('settings: defaults and deep merge', () => {
   assert.equal(DEFAULT_SETTINGS.videoSpeed.keys.decrease, 'a');
   assert.equal(DEFAULT_SETTINGS.videoSpeed.keys.increase, 'd');
@@ -141,4 +178,7 @@ test('settings: defaults and deep merge', () => {
   const merged = mergeSettings(structuredClone(DEFAULT_SETTINGS), { translate: { targetLang: 'en' } });
   assert.equal(merged.translate.targetLang, 'en');
   assert.equal(merged.translate.mode, 'bilingual');
+  assert.deepEqual(DEFAULT_SETTINGS.translate.autoSites, []);
+  const withSite = mergeSettings(structuredClone(DEFAULT_SETTINGS), { translate: { autoSites: ['x.com'] } });
+  assert.deepEqual(withSite.translate.autoSites, ['x.com']);
 });

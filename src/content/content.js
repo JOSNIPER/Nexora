@@ -33,6 +33,15 @@
       try {
         var m = await load('src/features/translate/translate.js');
         api.features.translate = m.initTranslate(settings);
+        api.features.translateModule = m;
+        // Per-site auto translation: this hostname was switched on before,
+        // so start right away — new content keeps translating on its own.
+        var autoSites = (settings.translate && settings.translate.autoSites) || [];
+        if (autoSites.indexOf(location.hostname) >= 0) {
+          m.startAutoTranslate(settings).catch(function (e) {
+            console.warn('[Nexora] auto translate start failed', e);
+          });
+        }
       } catch (e) { console.warn('[Nexora] translate init failed', e); }
     }
     if (enabled('aiSummary')) {
@@ -95,13 +104,30 @@
         var settingsRes = await send('nexora/settings/get');
         var settings = settingsRes && settingsRes.ok ? settingsRes.data : {};
         switch (message.action) {
-          case 'translate': {
-            var t = await load('src/features/translate/translate.js');
-            return { ok: true, data: await t.translatePage(settings) };
-          }
+          case 'translate':
           case 'translate-toggle': {
+            // Toggling translation is per-site: ON remembers this hostname
+            // and keeps translating new content; OFF forgets it and
+            // restores the page.
             var tt = await load('src/features/translate/translate.js');
-            return { ok: true, data: await tt.togglePage(settings) };
+            var host = location.hostname;
+            var sites = ((settings.translate || {}).autoSites || []).slice();
+            if (tt.isAutoActive()) {
+              var offRes = tt.stopAutoTranslate();
+              await send('nexora/settings/set', { translate: { autoSites: sites.filter(function (h) { return h !== host; }) } });
+              return { ok: true, data: { toggled: 'off', site: host, restored: offRes.restored } };
+            }
+            var onRes = await tt.startAutoTranslate(settings);
+            if (sites.indexOf(host) < 0) {
+              sites.push(host);
+              await send('nexora/settings/set', { translate: { autoSites: sites } });
+            }
+            return { ok: true, data: { toggled: 'on', site: host, translated: onRes.translated, total: onRes.total, capped: onRes.capped } };
+          }
+          case 'download-mp4': {
+            if (!message.url) return { ok: false, error: '缺少流地址' };
+            var hl = await load('src/features/media/hls.js');
+            return { ok: true, data: hl.startMp4Download(message.url) };
           }
           case 'summarize': {
             var a = await load('src/features/ai/ai.js');

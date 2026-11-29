@@ -58,7 +58,7 @@ export function initSnapshot() {
 
 /* ---- Player-embedded snapshot button (bottom-right of the control bar) ---- */
 const SNAP_BTN_CLASS = 'nexora-snap-btn';
-const CAMERA_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#FFD23F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>';
+const CAMERA_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>';
 
 function snapToast(container, text) {
   try {
@@ -120,7 +120,7 @@ function attachToPlayer(video) {
     if (pos === 'static') container.style.position = 'relative';
   } catch { /* ignore */ }
   const btn = makeSnapButton(video, container);
-  btn.style.cssText = 'position:absolute;right:12px;bottom:52px;width:38px;height:38px;border-radius:999px;background:rgba(26,26,24,.78);border:1px solid rgba(255,210,63,.5);cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:2147483000;padding:0';
+  btn.style.cssText = 'position:absolute;right:12px;bottom:52px;width:38px;height:38px;background:transparent;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:2147483000;padding:0;filter:drop-shadow(0 1px 3px rgba(0,0,0,.65))';
   container.appendChild(btn);
   video.dataset.nexoraSnap = '1';
 }

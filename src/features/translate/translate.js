@@ -29,6 +29,7 @@ const LANG_NAMES = { 'zh-CN': 'Simplified Chinese', zh: 'Simplified Chinese', en
 
 const pageState = { active: false };
 const cache = new Map();
+let processedEls = new WeakSet(); // elements that already carry a translation
 
 // ---------- pure helpers (unit-tested) ----------
 
@@ -188,6 +189,7 @@ function fillWithTokens(container, translated, links) {
 
 function renderBlockUnit(unit, translated, mode) {
   const el = unit.el;
+  processedEls.add(el);
   const out = document.createElement(el.tagName);
   out.setAttribute('data-nexora-tr', '');
   out.className = el.className || '';
@@ -205,6 +207,7 @@ function renderBlockUnit(unit, translated, mode) {
 }
 
 function renderInlineUnit(unit, translated) {
+  processedEls.add(unit.el);
   const span = document.createElement('span');
   span.setAttribute('data-nexora-inline', '');
   span.style.cssText = 'color:#66625A;font-size:.9em';
@@ -225,18 +228,20 @@ export function restorePage(doc = (typeof document !== 'undefined' ? document : 
     el.style.removeProperty('display');
     el.removeAttribute('data-nexora-orig');
   });
+  processedEls = new WeakSet();
   pageState.active = false;
   return { restored: n };
 }
 
 // ---------- main flow ----------
 
-export async function translatePage(settings, doc = (typeof document !== 'undefined' ? document : null)) {
+export async function translatePage(settings, doc = (typeof document !== 'undefined' ? document : null), opts = {}) {
   if (!usableProviders(settings).length) {
     throw new Error('还没配翻译服务：先去设置页填接口地址、模型和 API Key。');
   }
   if (!doc) throw new Error('translatePage requires a browser document');
-  if (pageState.active) restorePage(doc); // never stack translations
+  const incremental = Boolean(opts && opts.incremental);
+  if (!incremental && pageState.active) restorePage(doc); // never stack translations
   const cfg = settings.translate || {};
   const mode = cfg.mode || 'bilingual';
   const targetLang = cfg.targetLang || 'zh-CN';
@@ -245,6 +250,7 @@ export async function translatePage(settings, doc = (typeof document !== 'undefi
   const rawUnits = collectUnits(doc);
   const work = [];
   for (const u of rawUnits) {
+    if (incremental && processedEls.has(u.el)) continue; // already translated
     const { text, links } = extractUnit(u.el);
     if (!text || text.length < 2) continue;
     const langAttr = (u.el.getAttribute('lang') || (u.el.closest('[lang]') || {}).lang || '');
@@ -309,6 +315,50 @@ export async function togglePage(settings, doc = (typeof document !== 'undefined
   }
   const r = await translatePage(settings, doc);
   return { toggled: 'on', ...r };
+}
+
+// ---------- per-site auto mode ----------
+// Once the user turns translation on for a site, it stays on for that
+// hostname (settings.translate.autoSites): the first pass translates
+// what's on screen, and a MutationObserver feeds every later change —
+// infinite-scroll loads, SPA route swaps, lazy comments — through the
+// incremental path, which only touches elements not yet translated.
+
+const autoState = { on: false, observer: null, timer: null, running: false };
+
+export function isAutoActive() { return autoState.on; }
+
+function scheduleAutoPass(settings, doc) {
+  if (!autoState.on || autoState.running || autoState.timer) return;
+  autoState.timer = setTimeout(async () => {
+    autoState.timer = null;
+    if (!autoState.on || autoState.running) return;
+    autoState.running = true;
+    try { await translatePage(settings, doc, { incremental: true }); }
+    catch (e) { console.warn('[Nexora] auto translate pass failed', e); }
+    autoState.running = false;
+    // Mutations that arrived while this pass ran get one follow-up pass.
+    scheduleAutoPass(settings, doc);
+  }, 800);
+}
+
+export async function startAutoTranslate(settings, doc = (typeof document !== 'undefined' ? document : null)) {
+  if (!doc) throw new Error('startAutoTranslate requires a browser document');
+  if (autoState.on) return { translated: 0, total: 0, alreadyOn: true };
+  const first = await translatePage(settings, doc, { incremental: true });
+  autoState.on = true;
+  try {
+    autoState.observer = new MutationObserver(() => scheduleAutoPass(settings, doc));
+    autoState.observer.observe(doc.documentElement, { childList: true, subtree: true });
+  } catch (e) { console.warn('[Nexora] auto translate observer failed', e); }
+  return first;
+}
+
+export function stopAutoTranslate(doc = (typeof document !== 'undefined' ? document : null)) {
+  autoState.on = false;
+  if (autoState.observer) { try { autoState.observer.disconnect(); } catch { /* ignore */ } autoState.observer = null; }
+  if (autoState.timer) { clearTimeout(autoState.timer); autoState.timer = null; }
+  return restorePage(doc);
 }
 
 export function initTranslate(settings) {

@@ -162,3 +162,12 @@ PRD 原文 A 与 D 均为「增加 0.1 倍」系笔误，S 的表述也有歧义
 - 根因：页面 performance 资源缓冲在 X 这类重型 SPA 上很快被挤掉，且内容脚本 document_idle 注入前的条目默认拿不到，DOM 里的 video 又多是 blob:（MSE），于是经常 0 条。
 - 改为网络层捕获为主：background 用 chrome.webRequest.onCompleted 按嗅探分类规则捕获全站媒体请求（新增 webRequest 权限与 host_permissions 全站声明，仍只存本机内存、按标签页保存）。
 - 内容侧补强：PerformanceObserver 改 buffered 回溯、资源缓冲扩到 1000；Popup 列表改为内容扫描与后台捕获合并去重。
+
+## v0.1.10 变更（2026-11-29）
+- 播放器截图按钮去掉圆形底与描边，相机图标改白色（与播放器原生控制一致），仅保留轻微投影保证在亮画面上可见。
+
+## v0.1.11 变更（2026-11-29）
+- M3U8 直接下载为 MP4（新模块 `src/features/media/hls.js`）：解析主/媒体播放列表；fMP4 流（EXT-X-MAP + .m4s）直接拼接 init+分片；MPEG-TS 流用 vendored mux.js 7.0.0（Apache-2.0，`src/vendor/mux.min.js`，经 manifest web_accessible_resources 暴露、动态 import 加载，不用 eval）在页面内转封装。加密流（EXT-X-KEY 非 NONE）与直播流（无 EXT-X-ENDLIST）明确报错不伪装。Popup 媒体列表对 m3u8 资源多一个「下MP4」按钮，进度在页面左下角 toast 显示，原「下载」保留为直下 m3u8 文件。
+- 本站自动翻译：Popup「翻译此页」/Alt+F 改为按站点开关——开启后 hostname 记入 `translate.autoSites` 并持久化；内容脚本在该站每次打开时自动起译，MutationObserver 增量翻译新内容（滚动加载、SPA 切页、懒加载评论），已译元素用 WeakSet 跳过；关闭时移除站点记录并还原页面。
+- 翻译提示词改编自 flip-for-x 的 READ_SYSTEM（MIT，见 LICENSE_AUDIT v0.1.11 条目）：母语化风格、俚语按意译、术语保留英文等；批量协议加固：user 消息尾加逐单元提醒 trailer、解析容忍模型回抄输入头、剥离被译进正文的提醒文字；单条翻译提示词同步升级。
+- 设置页每个供应商的编辑表单新增「测试连接」按钮：用表单当前值（Key 留空则用已存的）发一条最小请求，结果就地显示通/不通与耗时。

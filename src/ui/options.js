@@ -144,6 +144,29 @@ function renderProviders(openId) {
       form.appendChild(row);
     }
     const actions = el('div', 'card-actions');
+    const testBtn = el('button', 'btn-ghost', '测试连接');
+    testBtn.type = 'button';
+    const testOut = el('span', 'test-out', '');
+    testBtn.addEventListener('click', async () => {
+      // Test the values currently in the form (unsaved edits included);
+      // a blank Key field falls back to the stored one.
+      const candidate = {
+        id: prov.id,
+        name: inputs.name.value.trim(),
+        baseURL: inputs.baseURL.value.trim(),
+        model: inputs.model.value.trim(),
+        apiKey: inputs.apiKey.value.trim() || prov.apiKey || '',
+      };
+      testOut.textContent = '测试中…';
+      const t0 = performance.now();
+      try {
+        const m = await import(chrome.runtime.getURL('src/features/translate/providers.js'));
+        const text = await m.callChatModel(candidate, [{ role: 'user', content: 'Reply with exactly: OK' }]);
+        testOut.textContent = `通了（${Math.round(performance.now() - t0)} ms，模型回了：${String(text).trim().slice(0, 40)}）`;
+      } catch (err) {
+        testOut.textContent = `没通：${String((err && err.message) || err)}`;
+      }
+    });
     const save = el('button', 'btn-primary', '保存服务');
     save.type = 'button';
     save.addEventListener('click', async () => {
@@ -161,7 +184,7 @@ function renderProviders(openId) {
     const cancel = el('button', 'btn-ghost', '取消');
     cancel.type = 'button';
     cancel.addEventListener('click', () => renderProviders(null));
-    actions.append(save, cancel);
+    actions.append(testBtn, save, cancel, testOut);
     form.appendChild(actions);
     wrap.appendChild(form);
   });

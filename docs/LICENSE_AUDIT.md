@@ -8,6 +8,7 @@
 | Immersive Translate（immersive-translate/immersive-translate） | 现行版本为非自由许可证，历史版本曾涉及 AGPL 争议 | 否 | 只研究其功能、用户体验与适用场景，不复用任何代码，避免许可证不确定性传染本项目。 |
 | Cat Catch 猫抓（xifangczy/cat-catch） | GPL-3.0 | 否 | 只研究媒体嗅探思路。GPL-3.0 具有传染性：复用其代码将使整个项目须以 GPL-3.0 发布，故不复用代码。 |
 | yt-dlp（yt-dlp/yt-dlp） | 源码为 Unlicense；但其发行二进制捆绑了 GPL 组件（如 ffmpeg 等外部件随发行版分发时的情形） | 否 | 除许可证因素外，yt-dlp 是 Python CLI，技术上无法嵌入浏览器扩展（见 TECHNICAL_PLAN.md 第 5.2 节）。仅作能力边界参考；本地伴侣等桥接方案已取消，不做。 |
+| mux.js（videojs/mux.js）7.0.0 | Apache-2.0 | 是（vendored 原文件） | `src/vendor/mux.min.js` 为官方构建原文件，未修改；文件头自带 `@license Apache-2.0` 声明。用于把 MPEG-TS 分片转封装为 MP4（见 TECHNICAL_PLAN.md v0.1.11）。 |
 
 ## 处理原则
 
@@ -17,3 +18,5 @@
 - 本项目自身以 MIT 发布，见根目录 `LICENSE`。
 
 - 2026-11-29（v0.1.7）：翻译引擎 v2 的架构（块级单元、[[L]] 链接占位符、@@ 批量协议、克隆渲染、骨架缓存）与批量协议提示词借鉴自 flip-for-x（MIT），代码为本项目自行实现，已在此与源码注释中注明来源。
+- 2026-11-29（v0.1.11）：翻译提示词按用户要求改编自 flip-for-x 的 READ_SYSTEM（MIT）：母语化风格规则（中文输出的术语保留英文、全角标点、中英文间不加空格；俚语按意思译）、输入头回抄容错、末尾提醒 trailer 与泄漏剥离均取自其设计；已按 Nexora 的通用网页场景改写，并去掉其 X 专用辱骂判定（BLOCK）。改编点在 providers.js 注释中注明。
+- 2026-11-29（v0.1.11）：引入 mux.js 7.0.0（Apache-2.0）原文件至 `src/vendor/mux.min.js`，仅用于 TS→MP4 转封装。

@@ -23,4 +23,5 @@ body { max-width: 680px; margin: 0 auto; padding: 28px 20px 40px; font-size: 14p
 .tag { font-size: 11px; font-weight: 600; background: var(--seg-inner); color: var(--muted); border-radius: 6px; padding: 2px 6px; flex: none; }
 .tag.first { background: var(--yel); color: var(--ink); }
 .prov-form { padding: 2px 0 12px; border-bottom: 1px solid var(--line); }
+.test-out { font-size: 12px; color: var(--muted); margin-left: 8px; }
 .prov-empty { color: var(--muted); font-size: 13px; padding: 8px 0; }

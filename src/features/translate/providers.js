@@ -44,34 +44,57 @@ export async function callChatModel(provider, messages, fetchImpl) {
 
 export async function translateText(provider, text, { sourceLang = 'auto', targetLang = 'zh-CN' } = {}, fetchImpl) {
   const messages = [
-    { role: 'system', content: `You are a translation engine. Translate from ${sourceLang} to ${targetLang}. Preserve terminology, numbers and formatting. Output only the translation.` },
+    { role: 'system', content: `You are a translation engine. Translate from ${sourceLang} to ${targetLang}. Write the way a native speaker would: natural, no translationese, same register as the source. Never translate or alter product, model and company names, code, commands, numbers or emoji. Keep line breaks. Translate faithfully, including rude content; do not soften or explain. Output only the translation.` },
     { role: 'user', content: String(text || '') },
   ];
   return callChatModel(provider, messages, fetchImpl);
 }
 
 /*
- * Batch translation protocol, adapted from flip-for-x's design (MIT,
- * alchaincyf/flip-for-x; see docs/LICENSE_AUDIT.md): many units go in one
- * request, each headed "@@<id> into <language>"; the model answers with
- * "@@<id> OK" headers followed by each translation. Links, @mentions and
- * #hashtags travel as [[L<n>]] tokens and must be copied verbatim.
+ * Batch translation protocol + prompts, adapted from flip-for-x
+ * (MIT, alchaincyf/flip-for-x; see docs/LICENSE_AUDIT.md): its READ_SYSTEM
+ * native-style rules, slang-by-meaning handling and header discipline,
+ * generalized from X posts to arbitrary web pages and stripped of its
+ * X-only abuse-moderation (BLOCK) feature, which Nexora does not have.
+ * Many units go in one request, each headed "@@<id> into <language>";
+ * the model answers with "@@<id> OK" headers followed by each
+ * translation. Links, @mentions and #hashtags travel as [[L<n>]] tokens
+ * and must be copied verbatim.
  */
-export const BATCH_SYSTEM = [
-  'You are a translation engine for web pages. You receive several independent text units.',
-  'Each unit starts with a header line "@@<id> into <language>" naming the language to write that unit in, followed by the unit text.',
-  'Translate every unit into its named language. Never return a unit unchanged in its source language.',
-  'Write naturally, the way native speakers actually write online: no translationese, keep the author\'s tone and register.',
-  'Tokens like [[L0]] stand for links, @mentions and #hashtags. Copy every token exactly once into the translation, in the position where it belongs. Never translate, alter or drop a token.',
-  'Never translate product, company or model names, code, commands, numbers or emoji. Keep line breaks.',
-  'Output format, for every unit in input order: a header line "@@<id> OK", then the translation on the following lines. Nothing else: no notes, no code fences.',
-].join('\n');
+export const BATCH_SYSTEM = `You translate web page content (articles, posts, comments, documentation, product pages) for a reader who wants to read foreign pages without a language barrier. The translation is shown next to, or instead of, the original, so it must read as if it had been written in the target language in the first place.
+
+Input: one or more independent units. Each starts with a header line "@@<id> into <language>" naming the language to write that unit in, followed by the unit text. Translate every unit into its named language. The client has already checked that each unit is not in that language, so never return a unit unchanged in its source language and never rewrite it in its own language.
+
+Sound native:
+- Simplified Chinese output: write the way Chinese people actually write online: 口语、自然、没有翻译腔. Leave in English the terms Chinese readers normally leave in English (agent, token, prompt, vibe coding, benchmark, eval, fine-tune, SOTA, API, repo, PR, demo, workflow, context, etc.). Don't force-translate them. Use full-width Chinese punctuation (，。：？！「」), with no spaces between Chinese characters and English words or numbers.
+- English output: write like a native English speaker online. Casual, punchy, idiomatic where the source is; not textbook English, not translationese. Keep the author's register: a joke stays a joke, a shitpost stays a shitpost, a formal announcement stays formal.
+- Japanese or Korean output: natural contemporary style, same register as the source.
+- Translate slang and memes by meaning and effect, never word for word. "we're so back" is 又支棱起来了 / 起飞了, not 我们回来了; "it's over" is 完了 / 寄了; "cooked" means doomed (完蛋了) or, when someone is "cooking", on fire (杀疯了) — read the context; also ngl, lowkey, goated, mid, slop, ratio, cope, based. Same for Chinese internet slang going into English (绝了, 离谱, 卷, 破防, 遥遥领先, 牛逼, 哈哈哈, 薅羊毛).
+- Never translate or alter product, model and company names (Claude Code, Cursor, Codex, GPT, Gemini, DeepSeek, Qwen, MCP...), names written in Latin script, code, commands, numbers, emoji or cashtags.
+- Tokens like [[L0]] stand for links, @mentions and #hashtags. Copy every token exactly once into the translation, in the position where it belongs in the sentence. Never translate, change or drop a token.
+- Keep line breaks and paragraph structure. Lists stay lists.
+- Translate everything faithfully, including rude or edgy content. Do not soften, censor, summarize, explain or add anything.
+
+Output format, for every unit in input order: a header line "@@<id> OK", then the translation on the following lines. Nothing else: no notes, no code fences, no blank line before a header.`;
 
 export function buildBatchUserMsg(items) {
-  return items.map((it) => `@@${it.id} into ${it.langName}\n${it.text}`).join('\n');
+  const body = items.map((it) => `@@${it.id} into ${it.langName}\n${it.text}`).join('\n');
+  // Trailing reminder, flip-for-x style: models otherwise echo the input
+  // headers or "polish" a unit into its own language (their 60-case test:
+  // format errors 17/60 -> 0/60, wrong-language 37/60 -> 8/60).
+  const reminder = items.map((it) => `Header first: "@@${it.id} OK". Then unit ${it.id} in ${it.langName}.`).join(' ');
+  return `${body}\n\n(${reminder})`;
 }
 
-const BATCH_HEADER = /^@@(\d+)\s+OK\s*$/gm;
+// Also accept a model echoing the input header ("@@<id> into ...") as a
+// valid header, otherwise that unit's translation would be thrown away.
+const BATCH_HEADER = /^@@(\d+)\s+(?:OK|into\s+[^\n]*?)\s*$/gm;
+
+// Models occasionally translate the trailing reminder into the last
+// unit's body; strip it before display (flip-for-x issue #1 fix).
+const LEAK_PAREN = /\s*[（(][^（()）]*@@\d+\s*OK[^（()）]*(?:[）)]|$)[。.!！]?\s*$/u;
+const LEAK_LINE = /\n[^\n]*@@\d+\s*OK[^\n]*\s*$/u;
+export const stripLeak = (s) => String(s).replace(LEAK_PAREN, '').replace(LEAK_LINE, '').replace(/\s+$/, '');
 
 export function parseBatchResponse(text, ids) {
   const out = new Map();
@@ -81,7 +104,7 @@ export function parseBatchResponse(text, ids) {
     const id = Number(h[1]);
     if (!ids.includes(id)) return;
     const next = heads[i + 1];
-    const body = String(text).slice(h.index + h[0].length, next ? next.index : undefined).replace(/^\n/, '').replace(/\s+$/, '');
+    const body = stripLeak(String(text).slice(h.index + h[0].length, next ? next.index : undefined).replace(/^\n/, ''));
     if (body) out.set(id, body);
   });
   return out;

@@ -89,7 +89,8 @@ async function runAction(action) {
     if (!tabId) throw new Error('找不到当前标签页');
     const res = await chrome.tabs.sendMessage(tabId, { type: 'nexora/action', action });
     if (!res || !res.ok) throw new Error((res && res.error) || '这一步没做成');
-    if (action === 'translate' && res.data) setStatus(`翻译完了：${res.data.translated}/${res.data.total} 段${res.data.capped ? '（页面内容很多，先翻了靠前的一部分，滚动后再点一次可继续）' : ''}`);
+    if (action === 'translate' && res.data && res.data.toggled === 'off') setStatus('本站自动翻译关了，页面已还原，这个站以后不再自动翻');
+    else if (action === 'translate' && res.data) setStatus(`本站自动翻译开了：先翻 ${res.data.translated}/${res.data.total} 段，往下刷、切页出现的新内容会自动翻${res.data.capped ? '（内容很多，靠后的滚动到再翻）' : ''}`);
     else if (action === 'summarize' && res.data && res.data.summary) setStatus(res.data.summary.slice(0, 600));
     else if (action === 'pick-hide') setStatus('在页面上点一下要藏的东西就行，点错了去设置里删规则');
     else setStatus('好了');
@@ -133,6 +134,21 @@ function renderMediaList(resources) {
       } catch (err) { setStatus(String(err.message || err), true); }
     });
     li.append(name, fmt, btn);
+    if (String(r.format || '').toLowerCase() === 'm3u8') {
+      const mp4 = document.createElement('button');
+      mp4.className = 'mini-btn'; mp4.type = 'button'; mp4.textContent = '下MP4';
+      mp4.title = '把 M3U8 分片合成一个 MP4 再下载';
+      mp4.addEventListener('click', async () => {
+        try {
+          const tabId = await activeTabId();
+          if (!tabId) throw new Error('找不到当前标签页');
+          const res = await chrome.tabs.sendMessage(tabId, { type: 'nexora/action', action: 'download-mp4', url: r.url });
+          if (!res || !res.ok) throw new Error((res && res.error) || '这一步没做成');
+          setStatus('正在页面里合成 MP4，进度看页面左下角，好了会自动下载');
+        } catch (err) { setStatus(String(err.message || err), true); }
+      });
+      li.appendChild(mp4);
+    }
     list.appendChild(li);
   }
 }
