@@ -3,6 +3,7 @@
 // so one failing feature never breaks the others.
 
 import { loadSettings, saveSettings, isFeatureEnabled } from './core/settings.js';
+import { classifyResource } from './features/media/sniffer.js';
 
 const mediaByTab = new Map();
 
@@ -76,6 +77,23 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
       } catch (err) { console.warn('[Nexora] context menu action failed', err); }
     });
     chrome.tabs.onRemoved.addListener((tabId) => mediaByTab.delete(tabId));
+    // Network-level media capture (v0.1.9): the page's performance buffer
+    // evicts entries quickly on heavy SPAs (X showed 0 resources), so the
+    // reliable source is webRequest, classified with the sniffer's rules.
+    try {
+      chrome.webRequest.onCompleted.addListener(async (details) => {
+        try {
+          if (!details || details.tabId < 0 || !details.url) return;
+          const r = classifyResource(details.url);
+          if (!r) return;
+          const s = await loadSettings();
+          if (!isFeatureEnabled(s, 'mediaSniffer')) return;
+          const prev = mediaByTab.get(details.tabId) || [];
+          if (prev.some((x) => x.url === r.url)) return;
+          mediaByTab.set(details.tabId, [...prev, r].slice(-300));
+        } catch { /* isolated */ }
+      }, { urls: ['http://*/*', 'https://*/*'] });
+    } catch (err) { console.warn('[Nexora] webRequest capture setup failed', err); }
     if (chrome.commands && chrome.commands.onCommand) {
       chrome.commands.onCommand.addListener(async (command) => {
         try {

@@ -71,6 +71,11 @@ export function observeMedia(onFound) {
     for (const r of items || []) if (!found.has(r.url)) { found.set(r.url, r); fresh.push(r); }
     if (fresh.length && typeof onFound === 'function') onFound(fresh, [...found.values()]);
   };
+  try {
+    if (typeof performance !== 'undefined' && performance.setResourceTimingBufferSize) {
+      performance.setResourceTimingBufferSize(1000);
+    }
+  } catch { /* ignore */ }
   push(collectMedia(typeof document !== 'undefined' ? document : null));
   let po = null;
   try {
@@ -78,7 +83,10 @@ export function observeMedia(onFound) {
       po = new PerformanceObserver((list) => {
         push(dedupeResources(list.getEntries().map((e) => e.name)));
       });
-      po.observe({ entryTypes: ['resource'] });
+      // buffered: also deliver resource entries recorded before this
+      // observer was created (page media often loads before the
+      // content script runs at document_idle).
+      po.observe({ type: 'resource', buffered: true });
     }
   } catch { /* PerformanceObserver unsupported: DOM scan only */ }
   return { list: () => [...found.values()], stop: () => { try { po && po.disconnect(); } catch { /* ignore */ } } };

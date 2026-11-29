@@ -130,7 +130,8 @@
           }
           case 'media-list': {
             var snf = await load('src/features/media/sniffer.js');
-            return { ok: true, data: { resources: snf.collectMedia(document) } };
+            var acc = api.features.media && api.features.media.list ? api.features.media.list() : [];
+            return { ok: true, data: { resources: snf.dedupeResources([].concat(acc, snf.collectMedia(document))) } };
           }
           default:
             return { ok: false, error: 'Unknown action: ' + message.action };

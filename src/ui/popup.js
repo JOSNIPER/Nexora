@@ -141,16 +141,21 @@ async function refreshMedia() {
   try {
     const tabId = await activeTabId();
     if (!tabId) return;
-    // Fresh scan from the content script first; fall back to background's list.
+    // Merge the content script's live scan with the background's
+    // webRequest capture list — either source alone misses entries.
+    let merged = [];
     try {
       const live = await chrome.tabs.sendMessage(tabId, { type: 'nexora/action', action: 'media-list' });
-      if (live && live.ok && live.data && Array.isArray(live.data.resources)) {
-        renderMediaList(live.data.resources);
-        return;
+      if (live && live.ok && live.data && Array.isArray(live.data.resources)) merged = live.data.resources;
+    } catch { /* background list may still have data */ }
+    try {
+      const res = await chrome.runtime.sendMessage({ type: 'nexora/media/list', tabId });
+      if (res && res.ok && res.data && Array.isArray(res.data.resources)) {
+        const seen = new Set(merged.map((r) => r.url));
+        merged = merged.concat(res.data.resources.filter((r) => !seen.has(r.url)));
       }
-    } catch { /* fall through to background list */ }
-    const res = await chrome.runtime.sendMessage({ type: 'nexora/media/list', tabId });
-    renderMediaList(res && res.ok ? (res.data.resources || []) : []);
+    } catch { /* keep live scan */ }
+    renderMediaList(merged);
   } catch { /* count is best-effort */ }
 }
 

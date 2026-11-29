@@ -157,3 +157,8 @@ PRD 原文 A 与 D 均为「增加 0.1 倍」系笔误，S 的表述也有歧义
 ## v0.1.8 变更（2026-11-29，多供应商）
 - 设置页翻译服务改为多供应商列表：可新增/编辑/删除，每个条目保存后自动折叠；上移/下移调整顺序，列表顺序即优先级，第一位带「首选」标记。
 - 引擎故障顶替：usableProviders 按列表顺序过滤出已配 Key 的服务；翻译批量请求（translateBatchWithFailover）与 AI 总结（callWithFailover）在前一位报错/超时/返回空时自动顺延下一位，全灭才报错。
+
+## v0.1.9 变更（2026-11-29，嗅探经常为空）
+- 根因：页面 performance 资源缓冲在 X 这类重型 SPA 上很快被挤掉，且内容脚本 document_idle 注入前的条目默认拿不到，DOM 里的 video 又多是 blob:（MSE），于是经常 0 条。
+- 改为网络层捕获为主：background 用 chrome.webRequest.onCompleted 按嗅探分类规则捕获全站媒体请求（新增 webRequest 权限与 host_permissions 全站声明，仍只存本机内存、按标签页保存）。
+- 内容侧补强：PerformanceObserver 改 buffered 回溯、资源缓冲扩到 1000；Popup 列表改为内容扫描与后台捕获合并去重。
