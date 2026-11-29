@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { extractFromHtml } from '../src/features/ai/extractor.js';
 import { blocksToMarkdown, blocksToHtml } from '../src/features/ai/export.js';
-import { generateSelector } from '../src/features/hider/hider.js';
+import { generateSelector, isSafeSelector } from '../src/features/hider/hider.js';
 import { nextRate, toggleRate, clampRate, shouldIgnoreKeyEvent } from '../src/features/video/speed.js';
 import { classifyResource, dedupeResources } from '../src/features/media/sniffer.js';
 import { shouldSkipNode } from '../src/features/translate/translate.js';
@@ -54,6 +54,16 @@ test('hider: selector generation from descriptor', () => {
     generateSelector({ tagName: 'P', classList: [], nthOfType: 2, parent: { tagName: 'DIV', id: 'main', classList: [] } }),
     '#main > p:nth-of-type(2)',
   );
+});
+
+test('hider: unsafe selectors are rejected', () => {
+  assert.equal(isSafeSelector('div'), false);
+  assert.equal(isSafeSelector('section'), false);
+  assert.equal(isSafeSelector('*'), false);
+  assert.equal(isSafeSelector(''), false);
+  assert.equal(isSafeSelector('div.css-175oi2r'), true);
+  assert.equal(isSafeSelector('#ad-top'), true);
+  assert.equal(isSafeSelector('#main > p:nth-of-type(2)'), true);
 });
 
 test('speed: rate calculation, clamping and S toggle', () => {
