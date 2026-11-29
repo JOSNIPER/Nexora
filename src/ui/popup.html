@@ -25,15 +25,15 @@
 </section>
 
 <nav class="tabs" role="tablist" aria-label="面板切换">
-  <button class="tab active" type="button" role="tab" data-tab="features" aria-selected="true">功能</button>
-  <button class="tab" type="button" role="tab" data-tab="page" aria-selected="false">当前页</button>
+  <button class="tab active" type="button" role="tab" data-tab="page" aria-selected="true">当前页</button>
+  <button class="tab" type="button" role="tab" data-tab="features" aria-selected="false">功能</button>
 </nav>
 
-<section id="panel-features" class="tabpanel" role="tabpanel" aria-label="功能开关">
+<section id="panel-features" class="tabpanel hidden" role="tabpanel" aria-label="功能开关">
   <div id="features" class="card"></div>
 </section>
 
-<section id="panel-page" class="tabpanel hidden" role="tabpanel" aria-label="当前页操作">
+<section id="panel-page" class="tabpanel" role="tabpanel" aria-label="当前页操作">
   <div class="card actions-card">
     <button class="btn-primary action-main" data-action="translate" type="button">翻译此页</button>
     <div class="action-grid">

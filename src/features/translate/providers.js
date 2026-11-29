@@ -49,3 +49,60 @@ export async function translateText(provider, text, { sourceLang = 'auto', targe
   ];
   return callChatModel(provider, messages, fetchImpl);
 }
+
+/*
+ * Batch translation protocol, adapted from flip-for-x's design (MIT,
+ * alchaincyf/flip-for-x; see docs/LICENSE_AUDIT.md): many units go in one
+ * request, each headed "@@<id> into <language>"; the model answers with
+ * "@@<id> OK" headers followed by each translation. Links, @mentions and
+ * #hashtags travel as [[L<n>]] tokens and must be copied verbatim.
+ */
+export const BATCH_SYSTEM = [
+  'You are a translation engine for web pages. You receive several independent text units.',
+  'Each unit starts with a header line "@@<id> into <language>" naming the language to write that unit in, followed by the unit text.',
+  'Translate every unit into its named language. Never return a unit unchanged in its source language.',
+  'Write naturally, the way native speakers actually write online: no translationese, keep the author\'s tone and register.',
+  'Tokens like [[L0]] stand for links, @mentions and #hashtags. Copy every token exactly once into the translation, in the position where it belongs. Never translate, alter or drop a token.',
+  'Never translate product, company or model names, code, commands, numbers or emoji. Keep line breaks.',
+  'Output format, for every unit in input order: a header line "@@<id> OK", then the translation on the following lines. Nothing else: no notes, no code fences.',
+].join('\n');
+
+export function buildBatchUserMsg(items) {
+  return items.map((it) => `@@${it.id} into ${it.langName}\n${it.text}`).join('\n');
+}
+
+const BATCH_HEADER = /^@@(\d+)\s+OK\s*$/gm;
+
+export function parseBatchResponse(text, ids) {
+  const out = new Map();
+  if (!text) return out;
+  const heads = [...String(text).matchAll(BATCH_HEADER)];
+  heads.forEach((h, i) => {
+    const id = Number(h[1]);
+    if (!ids.includes(id)) return;
+    const next = heads[i + 1];
+    const body = String(text).slice(h.index + h[0].length, next ? next.index : undefined).replace(/^\n/, '').replace(/\s+$/, '');
+    if (body) out.set(id, body);
+  });
+  return out;
+}
+
+export async function translateBatch(provider, items, fetchImpl) {
+  if (!items.length) return new Map();
+  const messages = [
+    { role: 'system', content: BATCH_SYSTEM },
+    { role: 'user', content: buildBatchUserMsg(items) },
+  ];
+  const raw = await callChatModel(provider, messages, fetchImpl);
+  const parsed = parseBatchResponse(raw, items.map((it) => it.id));
+  if (parsed.size === items.length) return parsed;
+  // Format drift: fall back to one-by-one for the missing units only.
+  for (const it of items) {
+    if (parsed.has(it.id)) continue;
+    try {
+      const one = await translateText(provider, it.text, { sourceLang: 'auto', targetLang: it.langName }, fetchImpl);
+      if (one && one.trim()) parsed.set(it.id, one.trim());
+    } catch { /* that unit stays untranslated */ }
+  }
+  return parsed;
+}

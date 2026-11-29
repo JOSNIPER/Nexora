@@ -6,7 +6,8 @@ import { blocksToMarkdown, blocksToHtml } from '../src/features/ai/export.js';
 import { generateSelector, isSafeSelector } from '../src/features/hider/hider.js';
 import { nextRate, toggleRate, clampRate, shouldIgnoreKeyEvent } from '../src/features/video/speed.js';
 import { classifyResource, dedupeResources } from '../src/features/media/sniffer.js';
-import { shouldSkipNode, chooseInsertMode } from '../src/features/translate/translate.js';
+import { shouldSkipNode, needsTranslation, skeletonKey } from '../src/features/translate/translate.js';
+import { parseBatchResponse } from '../src/features/translate/providers.js';
 import { DEFAULT_SETTINGS, mergeSettings, migrateSettings } from '../src/core/settings.js';
 
 test('extractor: HTML -> structure keeps headings, paragraphs and list items', () => {
@@ -101,11 +102,16 @@ test('translate: skip rules', () => {
   assert.equal(shouldSkipNode({ tagName: 'SPAN', text: '译文', inTranslation: true }), true);
 });
 
-test('translate: insertion mode keeps flex/inline UI on one line', () => {
-  assert.equal(chooseInsertMode({ hasInlineTop: false, containerDisplay: 'block', textLength: 80 }), 'block');
-  assert.equal(chooseInsertMode({ hasInlineTop: true, containerDisplay: 'flex', textLength: 80 }), 'inline');
-  assert.equal(chooseInsertMode({ hasInlineTop: true, containerDisplay: 'block', textLength: 4 }), 'inline');
-  assert.equal(chooseInsertMode({ hasInlineTop: true, containerDisplay: 'block', textLength: 120 }), 'block');
+test('translate v2: direction check, skeleton key and batch parsing', () => {
+  assert.equal(needsTranslation('Hello world, this is a post', 'zh-CN', 'en'), true);
+  assert.equal(needsTranslation('这是一条中文帖子，讲的是技术', 'zh-CN', 'zh'), false);
+  assert.equal(needsTranslation('これはテストです、よろしく', 'zh-CN', ''), false);
+  assert.equal(needsTranslation('这条帖子需要翻译成英文看看', 'en', 'zh'), true);
+  assert.equal(needsTranslation('Already English text here', 'en', 'en'), false);
+  assert.equal(skeletonKey('see [[L0]] and @user #tag https://x.com/a'), 'seeand');
+  const parsed = parseBatchResponse('@@0 OK\n你好世界\n@@1 OK\n第二段译文', [0, 1]);
+  assert.equal(parsed.get(0), '你好世界');
+  assert.equal(parsed.get(1), '第二段译文');
 });
 
 test('settings: defaults and deep merge', () => {

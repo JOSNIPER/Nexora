@@ -140,56 +140,65 @@ export function restoreAll() {
 }
 
 /**
- * Pick mode, AdGuard-style: hovering only outlines the element (nothing is
- * hidden), a click freezes the selection and opens a confirmation panel
- * showing the selector and how many elements it matches, with wider /
- * narrower scope controls and a preview toggle. The rule is saved only
- * when the user confirms. Esc exits at any time.
+ * Pick mode, AdGuard-style, overlay edition (v0.1.7):
+ * The highlight is a single fixed-position overlay box that follows the
+ * hovered element — page element styles are NEVER touched, so no outline
+ * can get stuck (the v0.1.4 approach mutated el.style and could restore
+ * its own highlight). Hovering never hides anything. A click freezes the
+ * target and opens a confirmation panel (match count, wider/narrower,
+ * preview). Esc, right-click, or the banner's exit button cancels.
+ * Only one pick session can be active at a time.
  */
+let activePickStop = null;
+
 export function startPickMode(onPick) {
   if (typeof document === 'undefined') throw new Error('startPickMode requires a browser document');
+  if (activePickStop) { try { activePickStop(); } catch { /* ignore */ } activePickStop = null; }
+
   let hovered = null;
   let target = null;
   let chain = [];
   let level = 0;
   let selector = '';
   let previewing = false;
-  let panel = null;
-  let chip = null;
 
-  const clearOutline = (el) => {
-    if (!el) return;
-    el.style.outline = el._nxOutline || '';
-    el.style.outlineOffset = el._nxOutlineOff || '';
-  };
-  const setOutline = (el, color) => {
-    if (!el) return;
-    el._nxOutline = el.style.outline || '';
-    el._nxOutlineOff = el.style.outlineOffset || '';
-    el.style.outline = `2px solid ${color}`;
-    el.style.outlineOffset = '-2px';
-  };
+  const overlay = document.createElement('div');
+  overlay.setAttribute('data-nexora-overlay', '');
+  overlay.style.cssText = 'position:fixed;z-index:2147483645;pointer-events:none;border:2px solid #FFD23F;background:rgba(255,210,63,.14);border-radius:2px;display:none;box-sizing:border-box';
+  document.documentElement.appendChild(overlay);
+
+  const chip = document.createElement('div');
+  chip.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;background:#1A1A18;color:#FFD23F;font:12px/1.4 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;padding:3px 8px;border-radius:6px;display:none;max-width:320px;white-space:nowrap;overflow:hidden';
+  document.documentElement.appendChild(chip);
+
+  const banner = document.createElement('div');
+  banner.setAttribute('data-nexora-panel', '');
+  banner.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#1A1A18;color:#F5F3EE;font:13px/1.4 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;padding:8px 8px 8px 14px;border-radius:999px;display:flex;gap:10px;align-items:center;box-shadow:0 4px 18px rgba(0,0,0,.25)';
+  const bannerText = document.createElement('span');
+  bannerText.textContent = '点选模式：点击要隐藏的元素';
+  const exitBtn = document.createElement('button');
+  exitBtn.type = 'button';
+  exitBtn.textContent = '退出 (Esc)';
+  exitBtn.style.cssText = 'cursor:pointer;border:none;background:#FFD23F;color:#1A1A18;font:600 12px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;border-radius:999px;padding:4px 10px';
+  banner.append(bannerText, exitBtn);
+  document.documentElement.appendChild(banner);
+
+  let panel = null;
+
   const describe = (el) => {
     if (!el || !el.tagName) return '';
     const cls = [...(el.classList || [])].filter(Boolean).slice(0, 2).join('.');
     return `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${cls ? '.' + cls : ''}`;
   };
-
-  const makeChip = () => {
-    chip = document.createElement('div');
-    chip.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;background:#1A1A18;color:#FFD23F;font:12px/1.4 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;padding:3px 8px;border-radius:6px;display:none;max-width:320px;white-space:nowrap;overflow:hidden';
-    document.documentElement.appendChild(chip);
+  const placeOverlay = (el) => {
+    if (!el || !el.getBoundingClientRect) { overlay.style.display = 'none'; return; }
+    const r = el.getBoundingClientRect();
+    overlay.style.display = 'block';
+    overlay.style.left = `${r.left}px`;
+    overlay.style.top = `${r.top}px`;
+    overlay.style.width = `${Math.max(0, r.width)}px`;
+    overlay.style.height = `${Math.max(0, r.height)}px`;
   };
-  const moveChip = (ev) => {
-    if (!chip || !hovered) return;
-    chip.textContent = `${describe(hovered)} — 点击选中，Esc 退出`;
-    chip.style.display = 'block';
-    const x = Math.min(ev.clientX + 14, window.innerWidth - 330);
-    const y = Math.min(ev.clientY + 16, window.innerHeight - 40);
-    chip.style.left = `${Math.max(4, x)}px`;
-    chip.style.top = `${Math.max(4, y)}px`;
-  };
-
   const unpreview = () => {
     if (!previewing || !selector) return;
     previewing = false;
@@ -202,16 +211,8 @@ export function startPickMode(onPick) {
       });
     } catch { /* ignore */ }
   };
-  const preview = () => {
-    unpreview();
-    if (!selector) return;
-    applyRules([selector]);
-    previewing = true;
-  };
-
-  const closePanel = () => {
-    if (panel) { panel.remove(); panel = null; }
-  };
+  const preview = () => { unpreview(); if (selector) { applyRules([selector]); previewing = true; } };
+  const closePanel = () => { if (panel) { panel.remove(); panel = null; } };
 
   const refreshPanel = () => {
     if (!panel || !target) return;
@@ -228,6 +229,7 @@ export function startPickMode(onPick) {
 
   const openPanel = () => {
     closePanel();
+    banner.style.display = 'none';
     panel = document.createElement('div');
     panel.setAttribute('data-nexora-panel', '');
     const root = panel.attachShadow({ mode: 'open' });
@@ -262,18 +264,12 @@ export function startPickMode(onPick) {
       </div>`;
     document.documentElement.appendChild(panel);
     root.getElementById('nx-wider').addEventListener('click', () => {
-      if (level < chain.length - 1) {
-        clearOutline(target); level += 1; target = chain[level]; setOutline(target, '#FFD23F'); refreshPanel();
-      }
+      if (level < chain.length - 1) { level += 1; target = chain[level]; placeOverlay(target); refreshPanel(); }
     });
     root.getElementById('nx-narrower').addEventListener('click', () => {
-      if (level > 0) {
-        clearOutline(target); level -= 1; target = chain[level]; setOutline(target, '#FFD23F'); refreshPanel();
-      }
+      if (level > 0) { level -= 1; target = chain[level]; placeOverlay(target); refreshPanel(); }
     });
-    root.getElementById('nx-preview').addEventListener('change', (e) => {
-      if (e.target.checked) preview(); else unpreview();
-    });
+    root.getElementById('nx-preview').addEventListener('change', (e) => { if (e.target.checked) preview(); else unpreview(); });
     root.getElementById('nx-confirm').addEventListener('click', () => {
       const sel = selector;
       stopAll();
@@ -283,15 +279,20 @@ export function startPickMode(onPick) {
     refreshPanel();
   };
 
-
   const onMove = (ev) => {
     if (panel) return;
-    if (ev.target && ev.target.closest && ev.target.closest('[data-nexora-panel]')) return;
-    if (hovered && hovered !== ev.target) clearOutline(hovered);
-    hovered = ev.target;
-    if (hovered && hovered.tagName && hovered.tagName !== 'HTML') setOutline(hovered, '#FFD23F');
-    moveChip(ev);
+    const el = ev.target;
+    if (!el || !el.tagName || el.tagName === 'HTML' || (el.closest && el.closest('[data-nexora-panel]'))) {
+      overlay.style.display = 'none'; chip.style.display = 'none'; return;
+    }
+    hovered = el;
+    placeOverlay(el);
+    chip.textContent = `${describe(el)} — 点击选中，Esc 退出`;
+    chip.style.display = 'block';
+    chip.style.left = `${Math.max(4, Math.min(ev.clientX + 14, window.innerWidth - 330))}px`;
+    chip.style.top = `${Math.max(4, Math.min(ev.clientY + 16, window.innerHeight - 40))}px`;
   };
+  const onScroll = () => { if (!panel && hovered) placeOverlay(hovered); else if (panel && target) placeOverlay(target); };
   const onClick = (ev) => {
     if (ev.target && ev.target.closest && ev.target.closest('[data-nexora-panel]')) return;
     ev.preventDefault(); ev.stopPropagation();
@@ -301,31 +302,30 @@ export function startPickMode(onPick) {
     while (c && c.tagName && c.tagName !== 'HTML' && chain.length < 8) { chain.push(c); c = c.parentElement; }
     level = 0;
     document.removeEventListener('mousemove', onMove, true);
-    document.removeEventListener('click', onClick, true);
-    if (chip) chip.style.display = 'none';
-    if (hovered && hovered !== target) clearOutline(hovered);
-    setOutline(target, '#FFD23F');
+    chip.style.display = 'none';
+    placeOverlay(target);
     openPanel();
   };
-  const onKey = (ev) => {
-    if (ev.key === 'Escape') { ev.preventDefault(); stopAll(); }
-  };
+  const onContext = (ev) => { if (!panel) { ev.preventDefault(); stopAll(); } };
+  const onKey = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); stopAll(); } };
   const stopAll = () => {
     unpreview();
     closePanel();
     document.removeEventListener('mousemove', onMove, true);
     document.removeEventListener('click', onClick, true);
     document.removeEventListener('keydown', onKey, true);
-    if (hovered) clearOutline(hovered);
-    if (target) clearOutline(target);
-    if (chip) { chip.remove(); chip = null; }
-    hovered = null; target = null;
+    document.removeEventListener('contextmenu', onContext, true);
+    window.removeEventListener('scroll', onScroll, true);
+    overlay.remove(); chip.remove(); banner.remove();
+    if (activePickStop === stopAll) activePickStop = null;
   };
-
-  makeChip();
+  exitBtn.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); stopAll(); });
   document.addEventListener('mousemove', onMove, true);
   document.addEventListener('click', onClick, true);
   document.addEventListener('keydown', onKey, true);
+  document.addEventListener('contextmenu', onContext, true);
+  window.addEventListener('scroll', onScroll, true);
+  activePickStop = stopAll;
   return stopAll;
 }
 
