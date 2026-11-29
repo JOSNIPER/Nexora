@@ -1,6 +1,5 @@
 // Clipping export: HTML and Markdown are real downloadable implementations.
-// PDF: print channel (open a clean print view and call window.print()).
-// DOCX: Phase 2, pending library evaluation — intentionally not faked.
+// PDF / DOCX export is out of scope (removed 2026-11-29 by product decision).
 
 export function escapeHtml(s) {
   return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -66,21 +65,11 @@ export function exportAsHtml(article) {
   return downloadText(`${safeName(article.title)}.html`, blocksToHtml(article.blocks, article), 'text/html');
 }
 
-/** PDF via the print channel: caller opens the HTML in a print view, then window.print(). */
-export function exportAsPdf(article) {
-  return { method: 'print', html: blocksToHtml(article.blocks, article), note: 'Open the returned HTML in a print view and choose "Save as PDF" via window.print().' };
-}
-
-/** DOCX is Phase 2 pending a library evaluation; do not fake an export. */
-export function exportAsDocx() {
-  throw new Error('DOCX export is not implemented yet (Phase 2, pending library evaluation).');
-}
-
 export function safeName(title) {
   return String(title || 'nexora-clip').replace(/[\\/:*?"<>|]+/g, '-').trim().slice(0, 80) || 'nexora-clip';
 }
 
-/** Build an obsidian:// URI for a Markdown note (Phase 3 refinement). */
+/** Build an obsidian:// URI for a Markdown note. */
 export function obsidianUri(vault, file, content) {
   const params = new URLSearchParams({ vault: vault || '', file: file || '', content: content || '' });
   return `obsidian://new?${params.toString()}`;

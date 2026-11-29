@@ -63,14 +63,14 @@ API Key 仅存 `chrome.storage.local`，不上传、不写入文件；调用第�
 ### Phase 2 — 剪藏导出 + AI 总结
 
 - 正文提取器完善：文本密度选主节点，保留标题层级、段落、列表、表格、图片、链接与来源信息。
-- 导出：HTML 与 Markdown（骨架已可下载）；PDF 走打印通道落地；DOCX 引入库待评估（见第 5 节）。
+- 导出：HTML 与 Markdown（骨架已可下载）。PDF / DOCX 导出已取消，不做（2026-11-29 产品决策）。
 - AI 总结：同一 BYOK 接口，分段总结再合并，提取完整性标注。
 
 ### Phase 3 — 媒体嗅探下载 + Obsidian
 
 - 媒体嗅探：标签扫描 + Performance 条目（骨架已含），评估是否需要更深的网络层识别及相应权限。
-- 下载：`chrome.downloads` 任务管理与进度；可选本地伴侣（Native Messaging）方案再评估（见第 5 节）。
-- Obsidian：`obsidian://` URI + 本地文件夹导出落地；本地桥方案再评估（见第 5 节）。
+- 下载：`chrome.downloads` 任务管理与进度。
+- Obsidian：`obsidian://` URI + 本地文件夹导出落地。MCP 与本地桥方案已取消，不做（2026-11-29 产品决策）。
 
 ## 5. 可行性边界（逐项）
 
@@ -83,19 +83,18 @@ API Key 仅存 `chrome.storage.local`，不上传、不写入文件；调用第�
 ### 5.2 yt-dlp 与浏览器扩展
 
 - yt-dlp 是 Python CLI，**不能嵌入浏览器扩展**运行，扩展沙箱内没有 Python 运行时与文件系统能力。
-- 可行替代：可选的本地伴侣程序 + Native Messaging，由用户在本机另行安装 yt-dlp 与伴侣程序，扩展只负责传递任务与展示状态。该方案增加安装成本与审核 / 维护负担，**Phase 3 再评估**，不作为扩展本体能力承诺。
+- 本地伴侣 / Native Messaging 等桥接方案已取消，不做（2026-11-29 产品决策）。
 - 扩展本体只做页面内可达媒体资源的识别与 `chrome.downloads` 下载；不处理 DRM、不绕过访问控制。
 
 ### 5.3 Obsidian 集成
 
-- 优先方案：`obsidian://` URI 打开 / 新建笔记 + 导出 Markdown 到本地文件夹（用户自行指定为 vault 的 clipping 文件夹）。
-- Obsidian MCP 是运行在本机的 MCP 服务，**浏览器扩展不能直接调用 MCP**（扩展无权任意连接本地服务、也无 MCP 客户端通道）；如需直连，必须另做本地桥（Native Messaging 或本地 HTTP 服务），涉及额外安装与权限，Phase 3 评估。
+- 定版方案：`obsidian://` URI 打开 / 新建笔记 + 导出 Markdown 到本地文件夹（用户自行指定为 vault 的 clipping 文件夹）。
+- Obsidian MCP 直连与本地桥方案已取消，不做（2026-11-29 产品决策）。
 - 导入内容保留 Markdown、图片链接、原文链接、来源信息与 frontmatter 元数据。
 
 ### 5.4 PDF 与 DOCX 导出
 
-- PDF：走打印通道——生成干净的排版页后调用 `window.print()`，由用户在打印对话框中选「另存为 PDF」。不引入服务端渲染。
-- DOCX：扩展内生成 DOCX 需要引入打包库（如 docx / html-docx 类库），体积与许可证需评估，**Phase 2 待评估**；骨架阶段只保留接口并明确标注未实现，不提供假导出。
+已取消，不做（2026-11-29 产品决策）。剪藏导出只提供 HTML 与 Markdown。
 
 ### 5.5 A / S / D 快捷键决策
 

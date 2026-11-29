@@ -7,11 +7,11 @@
 | Flip for X（alchaincyf/flip-for-x） | MIT | 否（本项目代码自写） | MIT 允许复用、修改与商用，条件是保留版权声明与许可证文本。若将来复用其代码，必须保留其声明。本项目复用的是其多供应商配置思路，不复制代码。 |
 | Immersive Translate（immersive-translate/immersive-translate） | 现行版本为非自由许可证，历史版本曾涉及 AGPL 争议 | 否 | 只研究其功能、用户体验与适用场景，不复用任何代码，避免许可证不确定性传染本项目。 |
 | Cat Catch 猫抓（xifangczy/cat-catch） | GPL-3.0 | 否 | 只研究媒体嗅探思路。GPL-3.0 具有传染性：复用其代码将使整个项目须以 GPL-3.0 发布，故不复用代码。 |
-| yt-dlp（yt-dlp/yt-dlp） | 源码为 Unlicense；但其发行二进制捆绑了 GPL 组件（如 ffmpeg 等外部件随发行版分发时的情形） | 否 | 除许可证因素外，yt-dlp 是 Python CLI，技术上无法嵌入浏览器扩展（见 TECHNICAL_PLAN.md 第 5.2 节）。仅作能力边界参考。 |
+| yt-dlp（yt-dlp/yt-dlp） | 源码为 Unlicense；但其发行二进制捆绑了 GPL 组件（如 ffmpeg 等外部件随发行版分发时的情形） | 否 | 除许可证因素外，yt-dlp 是 Python CLI，技术上无法嵌入浏览器扩展（见 TECHNICAL_PLAN.md 第 5.2 节）。仅作能力边界参考；本地伴侣等桥接方案已取消，不做。 |
 
 ## 处理原则
 
 - 在使用、集成、修改或复用任何第三方代码之前，先确认：实际许可证、商业使用与再分发条件、修改及衍生作品的许可证义务、第三方依赖的许可证、必须保留的版权声明、与目标发布渠道的兼容性。
 - 不默认开源项目可以自由合并或商用； copyleft（GPL / AGPL）代码默认不进入本项目。
-- 后续若引入新的第三方库（如 DOCX 生成库），在本文件追加一行核查记录后再合入。
+- 后续若引入新的第三方库，在本文件追加一行核查记录后再合入。
 - 本项目自身以 MIT 发布，见根目录 `LICENSE`。
