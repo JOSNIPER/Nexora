@@ -3,7 +3,7 @@
 // presented as a full-text summary.
 
 import { extractFromDocument } from './extractor.js';
-import { getActiveProvider, callChatModel } from '../translate/providers.js';
+import { usableProviders, callWithFailover } from '../translate/providers.js';
 
 export function chunkText(text, maxChars = 3000) {
   const s = String(text || '');
@@ -27,22 +27,21 @@ export function buildSummaryPrompt(text, complete) {
 }
 
 export async function summarizeArticle(article, settings, fetchImpl) {
-  const provider = getActiveProvider(settings);
-  if (!provider || !provider.apiKey) {
-    throw new Error('AI provider not configured: add a provider and API key in Options first.');
+  if (!usableProviders(settings).length) {
+    throw new Error('还没配服务：先去设置页填接口地址、模型和 API Key。');
   }
   const text = articleToText(article);
   const chunks = chunkText(text);
   const partials = [];
   for (const chunk of chunks) {
-    partials.push(await callChatModel(provider, [{ role: 'user', content: buildSummaryPrompt(chunk, article.complete) }], fetchImpl));
+    partials.push((await callWithFailover(settings, [{ role: 'user', content: buildSummaryPrompt(chunk, article.complete) }], fetchImpl)).text);
   }
   let summary = partials.join('\n\n');
   if (partials.length > 1) {
-    summary = await callChatModel(provider, [{
+    summary = (await callWithFailover(settings, [{
       role: 'user',
       content: `Merge these partial summaries into one structured summary, removing duplication:\n\n${summary}`,
-    }], fetchImpl);
+    }], fetchImpl)).text;
   }
   return {
     summary,

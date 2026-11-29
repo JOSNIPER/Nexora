@@ -106,3 +106,50 @@ export async function translateBatch(provider, items, fetchImpl) {
   }
   return parsed;
 }
+
+/*
+ * Multi-provider failover (v0.1.8): the providers array order IS the
+ * priority order. Calls try each configured provider in turn; the first
+ * one that answers takes the job, the rest stay as standbys.
+ */
+export function orderedProviders(settings) {
+  const cfg = (settings && settings.translate) || {};
+  return (cfg.providers || []).filter((p) => p && p.baseURL);
+}
+
+export function usableProviders(settings) {
+  return orderedProviders(settings).filter((p) => p.apiKey);
+}
+
+export async function callWithFailover(settings, messages, fetchImpl) {
+  const list = usableProviders(settings);
+  if (!list.length) throw new Error('还没配翻译服务：先去设置页填接口地址、模型和 API Key。');
+  let lastErr = null;
+  for (const provider of list) {
+    try {
+      const text = await callChatModel(provider, messages, fetchImpl);
+      return { text, provider };
+    } catch (err) {
+      lastErr = err;
+      console.warn('[Nexora] provider failed, failing over', provider.name || provider.id, err);
+    }
+  }
+  throw lastErr || new Error('All providers failed');
+}
+
+export async function translateBatchWithFailover(settings, items, fetchImpl) {
+  const list = usableProviders(settings);
+  if (!list.length) throw new Error('还没配翻译服务：先去设置页填接口地址、模型和 API Key。');
+  let lastErr = null;
+  for (const provider of list) {
+    try {
+      const parsed = await translateBatch(provider, items, fetchImpl);
+      if (parsed.size > 0 || items.length === 0) return parsed;
+      lastErr = new Error('Provider returned no usable translations');
+    } catch (err) {
+      lastErr = err;
+      console.warn('[Nexora] batch provider failed, failing over', provider.name || provider.id, err);
+    }
+  }
+  throw lastErr || new Error('All providers failed');
+}

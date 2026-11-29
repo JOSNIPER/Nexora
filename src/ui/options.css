@@ -14,3 +14,13 @@ body { max-width: 680px; margin: 0 auto; padding: 28px 20px 40px; font-size: 14p
 
 #status { margin-top: 14px; }
 #status:empty { display: none; }
+
+/* provider list (v0.1.8) */
+.prov-head { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.prov-order { font-weight: 800; font-size: 15px; min-width: 20px; }
+.prov-name { font-weight: 600; font-size: 14px; }
+.prov-model { color: var(--muted); font-size: 12px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag { font-size: 11px; font-weight: 600; background: var(--seg-inner); color: var(--muted); border-radius: 6px; padding: 2px 6px; flex: none; }
+.tag.first { background: var(--yel); color: var(--ink); }
+.prov-form { padding: 2px 0 12px; border-bottom: 1px solid var(--line); }
+.prov-empty { color: var(--muted); font-size: 13px; padding: 8px 0; }

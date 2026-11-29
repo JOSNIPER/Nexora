@@ -7,7 +7,7 @@ import { generateSelector, isSafeSelector } from '../src/features/hider/hider.js
 import { nextRate, toggleRate, clampRate, shouldIgnoreKeyEvent } from '../src/features/video/speed.js';
 import { classifyResource, dedupeResources } from '../src/features/media/sniffer.js';
 import { shouldSkipNode, needsTranslation, skeletonKey } from '../src/features/translate/translate.js';
-import { parseBatchResponse } from '../src/features/translate/providers.js';
+import { parseBatchResponse, callWithFailover, orderedProviders } from '../src/features/translate/providers.js';
 import { DEFAULT_SETTINGS, mergeSettings, migrateSettings } from '../src/core/settings.js';
 
 test('extractor: HTML -> structure keeps headings, paragraphs and list items', () => {
@@ -112,6 +112,21 @@ test('translate v2: direction check, skeleton key and batch parsing', () => {
   const parsed = parseBatchResponse('@@0 OK\n你好世界\n@@1 OK\n第二段译文', [0, 1]);
   assert.equal(parsed.get(0), '你好世界');
   assert.equal(parsed.get(1), '第二段译文');
+});
+
+test('providers: failover follows list order', async () => {
+  const settings = { translate: { providers: [
+    { id: 'p1', name: 'bad', baseURL: 'https://bad.example/v1', apiKey: 'k1', model: 'm' },
+    { id: 'p2', name: 'good', baseURL: 'https://good.example/v1', apiKey: 'k2', model: 'm' },
+  ], activeProviderId: 'p1' } };
+  assert.deepEqual(orderedProviders(settings).map((x) => x.id), ['p1', 'p2']);
+  const fetchImpl = async (url) => {
+    if (url.startsWith('https://bad.example')) return { ok: false, status: 500, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'from-good' } }] }) };
+  };
+  const r = await callWithFailover(settings, [{ role: 'user', content: 'x' }], fetchImpl);
+  assert.equal(r.text, 'from-good');
+  assert.equal(r.provider.id, 'p2');
 });
 
 test('settings: defaults and deep merge', () => {

@@ -15,7 +15,7 @@
 // Short strings inside links/buttons/navigation are the one exception:
 // they get an inline muted suffix on the same line (tier 2).
 
-import { getActiveProvider, translateBatch } from './providers.js';
+import { usableProviders, translateBatchWithFailover } from './providers.js';
 
 export const SKIP_TAGS = new Set(['CODE', 'PRE', 'SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'INPUT']);
 const BLOCK_SELECTOR = [
@@ -232,8 +232,7 @@ export function restorePage(doc = (typeof document !== 'undefined' ? document : 
 // ---------- main flow ----------
 
 export async function translatePage(settings, doc = (typeof document !== 'undefined' ? document : null)) {
-  const provider = getActiveProvider(settings);
-  if (!provider || !provider.apiKey) {
+  if (!usableProviders(settings).length) {
     throw new Error('还没配翻译服务：先去设置页填接口地址、模型和 API Key。');
   }
   if (!doc) throw new Error('translatePage requires a browser document');
@@ -281,7 +280,7 @@ export async function translatePage(settings, doc = (typeof document !== 'undefi
   async function runBatch(batch) {
     const items = batch.map((u) => ({ id: seq++, unit: u }));
     const byId = new Map(items.map((x) => [x.id, x.unit]));
-    const results = await translateBatch(provider, items.map((x) => ({ id: x.id, text: x.unit.text, langName })));
+    const results = await translateBatchWithFailover(settings, items.map((x) => ({ id: x.id, text: x.unit.text, langName })));
     for (const [id, translated] of results) {
       const u = byId.get(id);
       if (!u || !translated) continue;

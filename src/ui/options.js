@@ -59,15 +59,8 @@ async function init() {
       row.append(text, tglWrap);
       wrap.appendChild(row);
     }
-    const active = (s.translate.providers || []).find((p) => p.id === s.translate.activeProviderId) || (s.translate.providers || [])[0];
-    document.getElementById('p-current').textContent = active
-      ? `现在用的是：${active.name}（${active.baseURL}，${active.model}）—— Key ${active.apiKey ? '已存在本机' : '还没填，没填翻译和总结用不了'}`
-      : '还没配翻译服务，翻译和总结会提示你先来这里填。';
-    if (active) {
-      document.getElementById('p-name').value = active.name || '';
-      document.getElementById('p-base').value = active.baseURL || '';
-      document.getElementById('p-model').value = active.model || '';
-    }
+    providersState = (s.translate.providers || []).map((x) => ({ ...x }));
+    renderProviders(null);
     document.getElementById('target-lang').value = s.translate.targetLang || 'zh-CN';
     currentMode = s.translate.mode || 'bilingual';
     renderModeSeg();
@@ -79,21 +72,105 @@ async function init() {
   } catch (err) { setStatus(String(err.message || err), true); }
 }
 
-document.getElementById('p-save').addEventListener('click', async () => {
-  try {
-    const s = await getSettings();
-    const provider = {
-      id: 'provider-1',
-      name: document.getElementById('p-name').value.trim() || '我的服务',
-      baseURL: document.getElementById('p-base').value.trim(),
-      model: document.getElementById('p-model').value.trim(),
-      apiKey: document.getElementById('p-key').value.trim(),
+// ---- multi-provider list: order = priority, failover follows the order ----
+let providersState = [];
+
+async function persistProviders() {
+  await setSettings({ translate: { providers: providersState, activeProviderId: providersState[0] ? providersState[0].id : '' } });
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function renderProviders(openId) {
+  const wrap = document.getElementById('providers-list');
+  wrap.innerHTML = '';
+  if (!providersState.length) {
+    wrap.appendChild(el('p', 'prov-empty', '还没配服务，点下面「添加服务」加一个。'));
+    return;
+  }
+  providersState.forEach((prov, idx) => {
+    const head = el('div', 'prov-head');
+    head.appendChild(el('span', 'prov-order', `${idx + 1}`));
+    head.appendChild(el('span', 'prov-name', prov.name || '未命名服务'));
+    head.appendChild(el('span', 'prov-model', prov.model || prov.baseURL || ''));
+    if (idx === 0) head.appendChild(el('span', 'tag first', '首选'));
+    head.appendChild(el('span', 'tag', prov.apiKey ? 'Key 已存' : '缺 Key'));
+    const mkBtn = (label, fn, disabled) => {
+      const b = el('button', 'mini-btn', label);
+      b.type = 'button'; b.disabled = Boolean(disabled);
+      b.addEventListener('click', fn);
+      return b;
     };
-    const providers = [provider, ...(s.translate.providers || []).filter((p) => p.id !== provider.id)];
-    await setSettings({ translate: { providers, activeProviderId: provider.id } });
-    setStatus('服务存好了，Key 只在这台设备上');
-    init();
-  } catch (err) { setStatus(String(err.message || err), true); }
+    head.appendChild(mkBtn('上移', async () => {
+      if (idx === 0) return;
+      [providersState[idx - 1], providersState[idx]] = [providersState[idx], providersState[idx - 1]];
+      try { await persistProviders(); renderProviders(null); setStatus('顺序存好了，排第一的先用'); }
+      catch (err) { setStatus(String(err.message || err), true); }
+    }, idx === 0));
+    head.appendChild(mkBtn('下移', async () => {
+      if (idx >= providersState.length - 1) return;
+      [providersState[idx + 1], providersState[idx]] = [providersState[idx], providersState[idx + 1]];
+      try { await persistProviders(); renderProviders(null); setStatus('顺序存好了，排第一的先用'); }
+      catch (err) { setStatus(String(err.message || err), true); }
+    }, idx >= providersState.length - 1));
+    head.appendChild(mkBtn(openId === prov.id ? '收起' : '编辑', () => renderProviders(openId === prov.id ? null : prov.id)));
+    head.appendChild(mkBtn('删除', async () => {
+      providersState.splice(idx, 1);
+      try { await persistProviders(); renderProviders(null); setStatus('删掉了'); }
+      catch (err) { setStatus(String(err.message || err), true); }
+    }));
+    wrap.appendChild(head);
+    if (openId !== prov.id) return;
+    const form = el('div', 'prov-form');
+    const fields = [
+      ['name', '服务名称', 'text', prov.name || '', '随便起个名，方便你认'],
+      ['baseURL', '接口地址', 'url', prov.baseURL || '', 'https://api.example.com/v1'],
+      ['model', '模型', 'text', prov.model || '', 'gpt-4o-mini'],
+      ['apiKey', 'API Key', 'password', '', prov.apiKey ? '已存在本机，留空就不改' : '只存这台设备，不上传'],
+    ];
+    const inputs = {};
+    for (const [key, label, type, val, ph] of fields) {
+      const row = el('div', 'fld');
+      const lab = el('label', '', label);
+      const input = document.createElement('input');
+      input.type = type; input.value = val; input.placeholder = ph; input.autocomplete = 'off';
+      inputs[key] = input;
+      row.append(lab, input);
+      form.appendChild(row);
+    }
+    const actions = el('div', 'card-actions');
+    const save = el('button', 'btn-primary', '保存服务');
+    save.type = 'button';
+    save.addEventListener('click', async () => {
+      try {
+        prov.name = inputs.name.value.trim() || '未命名服务';
+        prov.baseURL = inputs.baseURL.value.trim();
+        prov.model = inputs.model.value.trim();
+        const k = inputs.apiKey.value.trim();
+        if (k) prov.apiKey = k;
+        await persistProviders();
+        renderProviders(null); // saved -> collapse
+        setStatus('存好了，已自动折叠。翻译时按列表顺序用，前面的失效自动换下一个');
+      } catch (err) { setStatus(String(err.message || err), true); }
+    });
+    const cancel = el('button', 'btn-ghost', '取消');
+    cancel.type = 'button';
+    cancel.addEventListener('click', () => renderProviders(null));
+    actions.append(save, cancel);
+    form.appendChild(actions);
+    wrap.appendChild(form);
+  });
+}
+
+document.getElementById('p-add').addEventListener('click', () => {
+  const prov = { id: `provider-${Date.now()}`, name: '', baseURL: '', model: '', apiKey: '' };
+  providersState.push(prov);
+  renderProviders(prov.id);
 });
 document.getElementById('target-lang').addEventListener('change', async (e) => {
   try { await setSettings({ translate: { targetLang: e.target.value } }); setStatus('存好了'); }
