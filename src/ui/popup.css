@@ -46,19 +46,6 @@ body { width: auto; min-width: 300px; padding: 8px; font-size: 14px; line-height
 .status { padding: 4px 2px 2px; }
 [hidden] { display: none !important; }
 
-/* 本站翻译开关：胶囊按钮本体显示开/关，不是状态文字 */
 .tr-flex { display: flex; gap: 8px; align-items: stretch; }
 .tr-flex .btn { flex: 1; }
-.tgl-pill {
-  flex: none; min-width: 78px; border: 1px solid var(--line); cursor: pointer;
-  background: var(--seg-inner); color: var(--muted);
-  font: inherit; font-size: 13px; font-weight: 700;
-  border-radius: 999px; padding: 5px 14px;
-  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-}
-.tgl-pill::before {
-  content: ''; width: 11px; height: 11px; border-radius: 50%; flex: none;
-  background: currentColor; opacity: .45;
-}
-.tgl-pill.on { background: #FFD23F; border-color: #FFD23F; color: #1A1A18; }
-.tgl-pill.on::before { opacity: 1; }
+.tr-flex .tgl-wrap { align-self: center; }

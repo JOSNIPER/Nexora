@@ -50,7 +50,6 @@ async function runAction(action) {
       else if (data) setStatus(`本站自动翻译开了：先翻 ${data.translated}/${data.total} 段，往下刷、切页出现的新内容会自动翻${data.capped ? '（内容很多，靠后的滚动到再翻）' : ''}`);
       refreshTranslateState();
     } else if (action === 'pick-hide') setStatus('在页面上点一下要藏的东西就行，点错了去设置里删规则');
-    else if (action === 'snapshot') setStatus('截好了，已存到下载文件夹');
     else setStatus('好了');
   } catch (err) { setStatus(String(err.message || err), true); }
 }
@@ -183,13 +182,8 @@ async function refreshTranslateState() {
   try {
     const data = await sendAction('translate-state');
     trState = { on: Boolean(data && data.on), site: (data && data.site) || '', skipped: Boolean(data && data.skipped) };
-    // 本站开关是胶囊按钮本体（面上写开/关），不是状态文字。
-    document.querySelectorAll('#site-toggle, #site-toggle-2').forEach((el) => {
-      el.textContent = trState.on ? '开' : '关';
-      el.classList.toggle('on', trState.on);
-      el.setAttribute('aria-pressed', String(trState.on));
-      el.title = trState.skipped ? '本站在不翻译名单里' : (trState.on ? '本站翻译已开启，点一下关闭' : '本站翻译未开启，点一下开启');
-    });
+    // 本站开关与面板其他开关共用同一个滑动开关组件。
+    document.querySelectorAll('#site-toggle, #site-toggle-2').forEach((el) => { el.checked = trState.on; });
     const bn = $('blocked-note');
     if (bn) bn.textContent = data && data.blocked ? `，已挡下谩骂 ${data.blocked} 条` : '';
     updateSkipButton();
@@ -198,18 +192,8 @@ async function refreshTranslateState() {
 
 // ---------- 接线 ----------
 
-document.querySelectorAll('.tab').forEach((tab) => {
-  tab.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t === tab));
-    $('panel-page').hidden = tab.dataset.tab !== 'page';
-    $('panel-translate').hidden = tab.dataset.tab !== 'translate';
-    if (tab.dataset.tab === 'page') refreshMedia();
-    if (tab.dataset.tab === 'translate') { renderTranslatePanel(); refreshTranslateState(); }
-  });
-});
-
-document.querySelectorAll('#site-toggle, #site-toggle-2').forEach((btn) => {
-  btn.addEventListener('click', () => runAction('translate'));
+document.querySelectorAll('#site-toggle, #site-toggle-2').forEach((box) => {
+  box.addEventListener('change', () => runAction('translate'));
 });
 document.querySelectorAll('[data-action]').forEach((btn) => {
   btn.addEventListener('click', () => runAction(btn.dataset.action));

@@ -23,31 +23,23 @@
       </div>
     </section>
 
-    <nav class="tabs" role="tablist">
-      <button class="tab active" data-tab="page" type="button">本页</button>
-      <button class="tab" data-tab="translate" type="button">翻译服务</button>
-    </nav>
-
     <section id="panel-page">
       <div class="card">
         <div class="tr-flex">
           <button class="btn btn-primary btn-block" data-action="translate" type="button">翻译此页</button>
-          <button class="tgl-pill" id="site-toggle" type="button" aria-pressed="false">关</button>
+          <label class="tgl-wrap"><input class="tgl-input" type="checkbox" id="site-toggle"><span class="tgl"></span></label>
         </div>
-        <div class="grid2">
-          <button class="btn btn-block" data-action="snapshot" type="button">截取视频帧</button>
-          <button class="btn btn-block" data-action="pick-hide" type="button">点选隐藏元素</button>
-        </div>
-        <p class="hint">翻译会把本页正文发给所选引擎；截图按视频原始分辨率保存。</p>
+        <button class="btn btn-block" data-action="pick-hide" type="button">点选隐藏元素</button>
+        <p class="hint">翻译会把本页正文发给所选引擎；视频截图用播放器上的按钮。</p>
       </div>
 
     </section>
 
-    <section id="panel-translate" hidden>
+    <section id="panel-translate">
       <div class="card">
         <div class="row">
           <div><div class="row-title">本站翻译</div><div class="row-sub">开启后，本站新出现的内容自动翻译</div></div>
-          <button class="tgl-pill" id="site-toggle-2" type="button" aria-pressed="false">关</button>
+          <label class="tgl-wrap"><input class="tgl-input" type="checkbox" id="site-toggle-2"><span class="tgl"></span></label>
         </div>
         <div class="row">
           <div><div class="row-title">本站不翻译</div><div class="row-sub">加进名单的站，手动和自动都不翻</div></div>
