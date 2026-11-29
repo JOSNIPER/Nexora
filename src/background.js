@@ -1,0 +1,82 @@
+// Background service worker (MV3, type: module).
+// Message routing + feature registry. Every handler is wrapped in try/catch
+// so one failing feature never breaks the others.
+
+import { loadSettings, saveSettings, isFeatureEnabled } from './core/settings.js';
+
+const mediaByTab = new Map();
+
+const handlers = {
+  'nexora/settings/get': async () => loadSettings(),
+  'nexora/settings/set': async (payload) => saveSettings(payload || {}),
+  'nexora/media/report': async (payload, sender) => {
+    const tabId = sender && sender.tab ? sender.tab.id : 0;
+    const prev = mediaByTab.get(tabId) || [];
+    const seen = new Map(prev.map((r) => [r.url, r]));
+    for (const r of payload.resources || []) if (!seen.has(r.url)) seen.set(r.url, r);
+    mediaByTab.set(tabId, [...seen.values()]);
+    return { count: seen.size };
+  },
+  'nexora/media/list': async (_payload, sender, message) => {
+    const tabId = message.tabId ?? (sender && sender.tab ? sender.tab.id : 0);
+    return { resources: mediaByTab.get(tabId) || [] };
+  },
+  'nexora/media/download': async (payload) => {
+    if (!payload || !payload.url) throw new Error('Missing download url');
+    const id = await chrome.downloads.download({ url: payload.url });
+    return { downloadId: id };
+  },
+  'nexora/feature/status': async () => {
+    const s = await loadSettings();
+    return { features: s.features };
+  },
+};
+
+export async function routeMessage(message, sender) {
+  const type = message && message.type;
+  const handler = handlers[type];
+  if (!handler) return { ok: false, error: `Unknown message type: ${type}` };
+  // Feature gate: media messages require the sniffer feature to be enabled.
+  try {
+    if (String(type).startsWith('nexora/media/')) {
+      const s = await loadSettings();
+      if (!isFeatureEnabled(s, 'mediaSniffer')) return { ok: false, error: 'Media sniffer is disabled' };
+    }
+  } catch { /* settings gate is best-effort; handler still runs guarded below */ }
+  try {
+    const data = await handler(message.payload || {}, sender, message);
+    return { ok: true, data };
+  } catch (err) {
+    console.warn('[Nexora] handler failed', type, err);
+    return { ok: false, error: err && err.message ? err.message : String(err) };
+  }
+}
+
+if (typeof chrome !== 'undefined' && chrome.runtime) {
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    routeMessage(message, sender).then(sendResponse).catch((err) => {
+      sendResponse({ ok: false, error: String(err) });
+    });
+    return true; // async response
+  });
+
+  try {
+    chrome.runtime.onInstalled.addListener(() => {
+      try {
+        chrome.contextMenus.create({ id: 'nexora-translate', title: 'Nexora: Translate page', contexts: ['page'] });
+        chrome.contextMenus.create({ id: 'nexora-summarize', title: 'Nexora: Summarize page', contexts: ['page'] });
+        chrome.contextMenus.create({ id: 'nexora-hide', title: 'Nexora: Hide element', contexts: ['page'] });
+      } catch (err) { console.warn('[Nexora] contextMenus setup failed', err); }
+    });
+    chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+      try {
+        if (!tab || !tab.id) return;
+        const action = { 'nexora-translate': 'translate', 'nexora-summarize': 'summarize', 'nexora-hide': 'pick-hide' }[info.menuItemId];
+        if (action) await chrome.tabs.sendMessage(tab.id, { type: 'nexora/action', action });
+      } catch (err) { console.warn('[Nexora] context menu action failed', err); }
+    });
+    chrome.tabs.onRemoved.addListener((tabId) => mediaByTab.delete(tabId));
+  } catch (err) {
+    console.warn('[Nexora] background setup failed', err);
+  }
+}

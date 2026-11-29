@@ -1,0 +1,9 @@
+body { width: 320px; margin: 0; padding: 12px; font: 14px/1.5 system-ui, sans-serif; color: #1f2937; }
+header { display: flex; justify-content: space-between; align-items: center; }
+h1 { font-size: 16px; margin: 0; }
+.feature-row { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #e5e7eb; }
+.row { display: flex; gap: 8px; margin-top: 8px; }
+.row button { flex: 1; }
+button { cursor: pointer; padding: 5px 8px; }
+#status { white-space: pre-wrap; word-break: break-word; color: #374151; }
+#media-count { color: #6b7280; }
