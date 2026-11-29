@@ -18,7 +18,8 @@ const setSettings = (patch) => send('nexora/settings/set', patch);
 
 const FEATURES = [
   { key: 'translate', label: '网页翻译', desc: '对照或覆盖显示译文，代码块和输入框不会被翻' },
-  { key: 'ai', label: 'AI 总结与剪藏', desc: '把正文提出来总结，或存成 HTML / Markdown' },
+  { key: 'aiSummary', label: 'AI 总结', desc: '把全文提出来，提炼要点和结论' },
+  { key: 'clip', label: '网页剪藏', desc: '把正文存成 HTML / Markdown 文件到本地' },
   { key: 'videoSpeed', label: '视频倍速', desc: '用快捷键调速，在输入框里打字时不触发' },
   { key: 'videoSnapshot', label: '视频截图', desc: '按视频原始分辨率存一帧，截不了会说明原因' },
   { key: 'hider', label: '元素隐藏', desc: '点哪藏哪，规则按网站分别保存' },
@@ -70,9 +71,9 @@ async function init() {
     document.getElementById('target-lang').value = s.translate.targetLang || 'zh-CN';
     currentMode = s.translate.mode || 'bilingual';
     renderModeSeg();
-    document.getElementById('key-dec').value = s.videoSpeed.keys.decrease;
-    document.getElementById('key-toggle').value = s.videoSpeed.keys.toggle;
-    document.getElementById('key-inc').value = s.videoSpeed.keys.increase;
+    document.getElementById('key-dec').value = String(s.videoSpeed.keys.decrease || '').toUpperCase();
+    document.getElementById('key-toggle').value = String(s.videoSpeed.keys.toggle || '').toUpperCase();
+    document.getElementById('key-inc').value = String(s.videoSpeed.keys.increase || '').toUpperCase();
     document.getElementById('preset-rules').checked = Boolean(s.hider.presetRulesEnabled);
     document.getElementById('rules-view').textContent = JSON.stringify(s.hider.rulesByDomain || {}, null, 2);
   } catch (err) { setStatus(String(err.message || err), true); }

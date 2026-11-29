@@ -35,11 +35,17 @@
         api.features.translate = m.initTranslate(settings);
       } catch (e) { console.warn('[Nexora] translate init failed', e); }
     }
-    if (enabled('ai')) {
+    if (enabled('aiSummary')) {
       try {
         var ai = await load('src/features/ai/ai.js');
         api.features.ai = ai.initAi(settings);
       } catch (e) { console.warn('[Nexora] ai init failed', e); }
+    }
+    if (enabled('videoSnapshot')) {
+      try {
+        var snap = await load('src/features/video/snapshot.js');
+        snap.initPlayerButtons();
+      } catch (e) { console.warn('[Nexora] snapshot buttons init failed', e); }
     }
     if (enabled('videoSpeed')) {
       try {
@@ -92,6 +98,10 @@
           case 'translate': {
             var t = await load('src/features/translate/translate.js');
             return { ok: true, data: await t.translatePage(settings) };
+          }
+          case 'translate-toggle': {
+            var tt = await load('src/features/translate/translate.js');
+            return { ok: true, data: await tt.togglePage(settings) };
           }
           case 'summarize': {
             var a = await load('src/features/ai/ai.js');

@@ -7,7 +7,7 @@ import { generateSelector } from '../src/features/hider/hider.js';
 import { nextRate, toggleRate, clampRate, shouldIgnoreKeyEvent } from '../src/features/video/speed.js';
 import { classifyResource, dedupeResources } from '../src/features/media/sniffer.js';
 import { shouldSkipNode } from '../src/features/translate/translate.js';
-import { DEFAULT_SETTINGS, mergeSettings } from '../src/core/settings.js';
+import { DEFAULT_SETTINGS, mergeSettings, migrateSettings } from '../src/core/settings.js';
 
 test('extractor: HTML -> structure keeps headings, paragraphs and list items', () => {
   const html = `<html><head><title>Sample Title</title></head><body>
@@ -76,6 +76,10 @@ test('sniffer: classify and dedupe media resources', () => {
   assert.equal(classifyResource('https://example.com/page.html'), null);
   assert.equal(classifyResource('blob:https://example.com/abc'), null);
   assert.equal(dedupeResources(['https://a.com/v.mp4', 'https://a.com/v.mp4', 'https://a.com/a.mp3']).length, 2);
+  const yt = classifyResource('https://rr1.googlevideo.com/videoplayback?expire=1&mime=video%2Fmp4&itag=137');
+  assert.equal(yt.kind, 'stream');
+  assert.equal(yt.format, 'mp4');
+  assert.equal(classifyResource('https://cdn.example.com/play?file=x.m3u8&token=1').kind, 'stream');
 });
 
 test('translate: skip rules', () => {
@@ -89,6 +93,12 @@ test('translate: skip rules', () => {
 test('settings: defaults and deep merge', () => {
   assert.equal(DEFAULT_SETTINGS.videoSpeed.keys.decrease, 'a');
   assert.equal(DEFAULT_SETTINGS.videoSpeed.keys.increase, 'd');
+  assert.equal(DEFAULT_SETTINGS.features.aiSummary, true);
+  assert.equal(DEFAULT_SETTINGS.features.clip, true);
+  const migrated = migrateSettings({ features: { ai: false } });
+  assert.equal(migrated.features.aiSummary, false);
+  assert.equal(migrated.features.clip, false);
+  assert.equal('ai' in migrated.features, false);
   const merged = mergeSettings(structuredClone(DEFAULT_SETTINGS), { translate: { targetLang: 'en' } });
   assert.equal(merged.translate.targetLang, 'en');
   assert.equal(merged.translate.mode, 'bilingual');

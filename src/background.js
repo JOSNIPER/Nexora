@@ -76,6 +76,17 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
       } catch (err) { console.warn('[Nexora] context menu action failed', err); }
     });
     chrome.tabs.onRemoved.addListener((tabId) => mediaByTab.delete(tabId));
+    if (chrome.commands && chrome.commands.onCommand) {
+      chrome.commands.onCommand.addListener(async (command) => {
+        try {
+          if (command !== 'toggle-translate') return;
+          const s = await loadSettings();
+          if (!isFeatureEnabled(s, 'translate')) return;
+          const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+          if (tab && tab.id) await chrome.tabs.sendMessage(tab.id, { type: 'nexora/action', action: 'translate-toggle' });
+        } catch (err) { console.warn('[Nexora] Alt+F toggle failed', err); }
+      });
+    }
   } catch (err) {
     console.warn('[Nexora] background setup failed', err);
   }

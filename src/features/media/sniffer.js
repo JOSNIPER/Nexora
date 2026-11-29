@@ -11,7 +11,19 @@ export function classifyResource(url) {
   if (!url || typeof url !== 'string') return null;
   if (url.startsWith('blob:') || url.startsWith('data:')) return null; // not directly downloadable here
   let pathname = url;
-  try { pathname = new URL(url).pathname; } catch { /* keep raw */ }
+  let params = null;
+  try { const u = new URL(url); pathname = u.pathname; params = u.searchParams; } catch { /* keep raw */ }
+  const lower = url.toLowerCase();
+  // Streaming manifests can hide anywhere in the URL (signed CDN links).
+  if (lower.includes('.m3u8')) return { url, ext: 'm3u8', format: 'm3u8', kind: 'stream' };
+  if (lower.includes('.mpd')) return { url, ext: 'mpd', format: 'dash', kind: 'stream' };
+  // Segmented players (e.g. YouTube) expose media via a mime parameter
+  // instead of a file extension; those URLs are stream segments.
+  const mime = params ? String(params.get('mime') || '').toLowerCase() : '';
+  if (mime.startsWith('video/') || mime.startsWith('audio/')) {
+    const subtype = mime.split('/')[1] || 'stream';
+    return { url, ext: subtype, format: subtype, kind: 'stream' };
+  }
   const ext = (pathname.split('.').pop() || '').toLowerCase().split(/[?#]/)[0];
   const kind = EXT_TYPES[ext];
   if (!kind) return null;

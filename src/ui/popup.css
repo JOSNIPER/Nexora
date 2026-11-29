@@ -1,5 +1,16 @@
-/* Nexora popup — page layout on top of theme.css */
-body { width: 340px; padding: 14px 14px 10px; font-size: 14px; line-height: 1.5; }
+/* Nexora popup — page layout on top of theme.css.
+   The popup window itself is rectangular (browser-controlled), so the
+   content sits in a rounded frame card: white outer area, 20px corners. */
+html { background: #FFFFFF; }
+body { width: 356px; padding: 8px; font-size: 14px; line-height: 1.5; background: #FFFFFF; background-image: none; }
+.frame {
+  background-color: var(--paper);
+  background-image: radial-gradient(circle, #DAD5CA 1px, transparent 1.2px);
+  background-size: 12px 12px;
+  border-radius: 20px;
+  box-shadow: inset 0 0 0 1px var(--line), 0 1px 3px rgba(60, 50, 30, .08);
+  padding: 14px 14px 10px;
+}
 
 .top-actions { display: flex; align-items: center; gap: 6px; }
 

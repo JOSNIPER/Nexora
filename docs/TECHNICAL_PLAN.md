@@ -122,3 +122,11 @@ PRD 原文 A 与 D 均为「增加 0.1 倍」系笔误，S 的表述也有歧义
 ## 6. 测试
 
 `node --test tests/` 运行纯逻辑冒烟测试：正文提取（HTML → 结构）、Markdown 转换、CSS selector 生成、倍速计算。纯逻辑从 DOM / chrome API 中抽离，可被 Node 直接 `import`，以便无浏览器环境下验证。
+
+## v0.1.2 变更（2026-11-29，用户实测反馈）
+- 功能开关拆分：原「AI 总结与剪藏」拆为独立的 `aiSummary` 与 `clip` 两项；旧版 `ai` 键在 loadSettings 时迁移（migrateSettings）。
+- 网页翻译开关快捷键：manifest commands 注册 `toggle-translate`，默认 Alt+F；background 转发为内容脚本 `translate-toggle` 动作，译文可一键还原（覆盖模式记录原文、对照模式移除译文节点）。
+- 视频截图按钮嵌入播放器：YouTube 插入 `.ytp-right-controls` 首位、Bilibili 插入底部右侧控制组、通用播放器在视频容器右下角悬浮（进度条上方）；点击截取该视频帧，失败在播放器内提示原因。
+- Popup 圆角：浏览器弹窗窗口本身为直角，改为白色外底 + 20px 圆角纸纹内框（.frame）的卡片式呈现。
+- 键位显示：设置页 A/S/D 一律大写显示（存储与匹配仍用小写，大小写不敏感）。
+- 媒体嗅探分类增强：识别 mime 参数型流媒体地址（如 YouTube videoplayback）与任意位置的 .m3u8/.mpd，按 stream 归类展示。

@@ -48,6 +48,7 @@ export function applyTranslation(node, translated, mode) {
   if (!parent) return false;
   parent.setAttribute('data-nexora-translated', '');
   if (mode === 'replace') {
+    pageState.originals.push({ node, value: node.nodeValue });
     node.nodeValue = translated;
     return true;
   }
@@ -59,6 +60,30 @@ export function applyTranslation(node, translated, mode) {
   span.textContent = translated;
   parent.appendChild(span);
   return true;
+}
+
+const pageState = { active: false, originals: [] };
+
+export function restorePage(doc = (typeof document !== 'undefined' ? document : null)) {
+  if (!doc) return { restored: 0 };
+  let n = 0;
+  doc.querySelectorAll('[data-nexora-translation]').forEach((el) => { el.remove(); n += 1; });
+  for (const rec of pageState.originals) {
+    try { rec.node.nodeValue = rec.value; } catch { /* node may be gone */ }
+  }
+  doc.querySelectorAll('[data-nexora-translated]').forEach((el) => el.removeAttribute('data-nexora-translated'));
+  pageState.originals = [];
+  pageState.active = false;
+  return { restored: n };
+}
+
+export async function togglePage(settings, doc = (typeof document !== 'undefined' ? document : null)) {
+  if (pageState.active) {
+    const r = restorePage(doc);
+    return { toggled: 'off', ...r };
+  }
+  const r = await translatePage(settings, doc);
+  return { toggled: 'on', ...r };
 }
 
 export async function translatePage(settings, doc = (typeof document !== 'undefined' ? document : null)) {
@@ -79,6 +104,7 @@ export async function translatePage(settings, doc = (typeof document !== 'undefi
       });
       applyTranslation(node, translated, mode);
       done += 1;
+      if (done > 0) pageState.active = true;
     } catch (err) {
       console.warn('[Nexora] translate node failed, skipping', err);
     }

@@ -2,10 +2,11 @@
 // Message protocol with background / content scripts is unchanged.
 
 const FEATURES = [
-  { key: 'translate', label: '网页翻译', desc: '对照或覆盖显示译文，代码块和输入框不会被翻' },
-  { key: 'ai', label: 'AI 总结与剪藏', desc: '把正文提出来总结，或存成 HTML / Markdown' },
+  { key: 'translate', label: '网页翻译', desc: '对照或覆盖显示译文，Alt+F 快速开关，代码块和输入框不会被翻' },
+  { key: 'aiSummary', label: 'AI 总结', desc: '把全文提出来，提炼要点和结论' },
+  { key: 'clip', label: '网页剪藏', desc: '把正文存成 HTML / Markdown 文件到本地' },
   { key: 'videoSpeed', label: '视频倍速', desc: 'A 减速、D 加速、S 在 1 倍速和上次速度间切换' },
-  { key: 'videoSnapshot', label: '视频截图', desc: '按视频原始分辨率存一帧，截不了会说明原因' },
+  { key: 'videoSnapshot', label: '视频截图', desc: '播放器右下角有截图按钮，也能在这里截，按原始分辨率存' },
   { key: 'hider', label: '元素隐藏', desc: '点哪藏哪，广告和弹窗不再挡住内容' },
   { key: 'mediaSniffer', label: '媒体嗅探', desc: '找出本页的视频和音频，列出来给你下载' },
 ];

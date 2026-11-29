@@ -136,7 +136,7 @@ body {
   color: var(--ink); text-align: right; min-width: 0; flex: 1;
 }
 .fld input:focus, .fld select:focus { outline: none; }
-.fld input.key { flex: none; width: 44px; text-align: center; font-weight: 700; text-transform: lowercase; }
+.fld input.key { flex: none; width: 44px; text-align: center; font-weight: 700; text-transform: uppercase; }
 
 /* ---------- status / hints ---------- */
 .hl { background: var(--yel); border-radius: 4px; padding: 0 4px; font-weight: 600; }

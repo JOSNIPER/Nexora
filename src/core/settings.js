@@ -4,7 +4,8 @@
 export const DEFAULT_SETTINGS = Object.freeze({
   features: {
     translate: true,
-    ai: true,
+    aiSummary: true,
+    clip: true,
     videoSpeed: true,
     videoSnapshot: true,
     hider: true,
@@ -55,12 +56,23 @@ export function mergeSettings(base, patch) {
   return out;
 }
 
+export function migrateSettings(settings) {
+  // v0.1.1 and earlier used a single `ai` switch for summary + clipping.
+  const f = settings && settings.features;
+  if (f && typeof f.ai === 'boolean') {
+    if (typeof f.aiSummary !== 'boolean') f.aiSummary = f.ai;
+    if (typeof f.clip !== 'boolean') f.clip = f.ai;
+    delete f.ai;
+  }
+  return settings;
+}
+
 export async function loadSettings() {
   const area = storageArea();
   if (!area) return structuredClone(DEFAULT_SETTINGS);
   try {
     const data = await area.get('nexoraSettings');
-    return mergeSettings(structuredClone(DEFAULT_SETTINGS), data.nexoraSettings || {});
+    return migrateSettings(mergeSettings(structuredClone(DEFAULT_SETTINGS), data.nexoraSettings || {}));
   } catch (err) {
     console.warn('[Nexora] loadSettings failed, using defaults', err);
     return structuredClone(DEFAULT_SETTINGS);

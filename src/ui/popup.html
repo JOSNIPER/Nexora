@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="popup.css">
 </head>
 <body>
+<div class="frame">
 <header class="topbar">
   <div class="brand"><img class="logo" src="../../assets/icons/icon128.png" alt="Nexora 标志"><span class="brand-name">Nexora</span></div>
   <div class="top-actions">
@@ -46,7 +47,7 @@
   </div>
   <div class="card media-card">
     <div class="media-head">
-      <span class="row-title">本页媒体</span>
+      <span class="row-title">本页媒体（点下载就能存）</span>
       <button id="media-refresh" class="mini-btn" type="button">刷新</button>
     </div>
     <ul id="media-list" class="media-list"><li class="media-empty">还没嗅探到媒体资源，播放一下视频再看看</li></ul>
@@ -54,6 +55,7 @@
 </section>
 
 <footer><p id="status" class="status" role="status"></p></footer>
+</div>
 <script type="module" src="popup.js"></script>
 </body>
 </html>
