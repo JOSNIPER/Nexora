@@ -67,11 +67,17 @@ export function restoreAll() {
 export function startPickMode(onPick) {
   if (typeof document === 'undefined') throw new Error('startPickMode requires a browser document');
   let last = null;
+  const clearHighlight = (el) => {
+    el.style.outline = el._nexoraOutline || '';
+    el.style.backgroundColor = el._nexoraBg || '';
+  };
   const onMove = (ev) => {
-    if (last) last.style.outline = last._nexoraOutline || '';
+    if (last) clearHighlight(last);
     last = ev.target;
     last._nexoraOutline = last.style.outline || '';
-    last.style.outline = '2px solid #2563eb';
+    last._nexoraBg = last.style.backgroundColor || '';
+    last.style.outline = '2px solid #FFD23F';
+    last.style.backgroundColor = 'rgba(255, 210, 63, .18)';
   };
   const onClick = (ev) => {
     ev.preventDefault(); ev.stopPropagation();
@@ -83,7 +89,7 @@ export function startPickMode(onPick) {
   const stop = () => {
     document.removeEventListener('mousemove', onMove, true);
     document.removeEventListener('click', onClick, true);
-    if (last) last.style.outline = last._nexoraOutline || '';
+    if (last) clearHighlight(last);
   };
   document.addEventListener('mousemove', onMove, true);
   document.addEventListener('click', onClick, true);

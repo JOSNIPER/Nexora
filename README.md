@@ -39,7 +39,7 @@ node --test tests/
 - 国际化：`_locales/zh_CN` 与 `_locales/en`。
 - 模块隔离：每项功能独立目录、独立开关，消息处理与初始化均包裹 `try/catch`。
 
-详细设计见 [docs/TECHNICAL_PLAN.md](docs/TECHNICAL_PLAN.md)，需求见 [docs/PRD.md](docs/PRD.md)。
+详细设计见 [docs/TECHNICAL_PLAN.md](docs/TECHNICAL_PLAN.md)，需求见 [docs/PRD.md](docs/PRD.md)，界面设计规范见 [docs/DESIGN.md](docs/DESIGN.md)。
 
 ## 参考项目与许可证
 

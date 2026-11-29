@@ -4,7 +4,7 @@
 
 - 平台：Chromium Manifest V3，目标 Chrome / Edge。
 - 构建：无构建步骤，原生 JavaScript ES 模块，与 flip-for-x 项目风格一致。
-- 国际化：`_locales/zh_CN`、`_locales/en`，`manifest.json` 设 `default_locale: en`。
+- 国际化：`_locales/zh_CN`、`_locales/en`，`manifest.json` 设 `default_locale: zh_CN`（面向中文用户，中文为默认语言）。
 - 组成：
   - `src/background.js`：Service Worker（`type: module`），消息路由、功能注册表、右键菜单、下载汇总。
   - `src/content/content.js`：页面入口，按设置动态启用各功能模块，`MutationObserver` 处理动态内容。
@@ -111,7 +111,11 @@ PRD 原文 A 与 D 均为「增加 0.1 倍」系笔误，S 的表述也有歧义
 
 正文提取是启发式算法：懒加载、分页、付费墙、强脚本渲染的页面可能提取不全。提取器会给出完整性信号（如正文过短、主节点置信度低）；AI 总结与剪藏在提取不完整时必须明确标注「内容可能不完整」，不得将部分内容总结伪装成全文总结。
 
-### 5.7 翻译供应商
+### 5.7 界面设计
+
+界面设计规范（配色、卡片、开关、标签页、按钮、字体、文案原则）见 [DESIGN.md](DESIGN.md)，Popup 与设置页共享 `src/ui/theme.css`。对照翻译的译文视觉区分采用「原文下方 muted 小字 + 左侧 3px 黄竖线」（`#FFD23F`），不采用整段黄底高亮，避免长文阅读时大面积色块干扰。
+
+### 5.8 翻译供应商
 
 采用 OpenAI 兼容接口的 BYOK（Bring Your Own Key）结构：用户自备 `baseURL`、`apiKey`、`model`，可配置多个供应商并切换——复用的是用户在 flip-for-x 中已验证的多供应商思路，代码全部自写（见 LICENSE_AUDIT.md）。无 Key 时功能明确提示「未配置」，不发请求、不假装翻译。语言自动检测在骨架阶段为占位（优先用页面 `lang` 属性与目标语言设置），完整检测在 Phase 1 接入。
 

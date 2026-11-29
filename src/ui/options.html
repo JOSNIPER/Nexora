@@ -1,63 +1,80 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>Nexora Settings</title>
+<title>Nexora 设置</title>
+<link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="options.css">
 </head>
 <body>
-<h1>Nexora Settings</h1>
-<p class="note">API keys are stored only locally in <code>chrome.storage.local</code> on this device. Page content is sent to the provider you configure only when you run translation or summary.</p>
+<header class="topbar">
+  <div class="brand"><img class="logo" src="../../assets/icons/icon128.png" alt="Nexora 标志"><h1 class="brand-name page-title">Nexora 设置</h1></div>
+  <span class="pill">设置存在本机</span>
+</header>
+<p class="hint intro">下面这些改完就会存好，不用逐项点保存的会直接生效；标了保存按钮的，点完才算数。</p>
 
-<section>
-  <h2>Features</h2>
+<section class="card">
+  <h2>功能开关</h2>
   <div id="features"></div>
 </section>
 
-<section>
-  <h2>Translation / AI provider (OpenAI-compatible, BYOK)</h2>
-  <label>Name <input id="p-name" type="text" placeholder="Provider name"></label>
-  <label>Base URL <input id="p-base" type="url" placeholder="https://api.example.com/v1"></label>
-  <label>Model <input id="p-model" type="text" placeholder="gpt-4o-mini"></label>
-  <label>API Key <input id="p-key" type="password" autocomplete="off"></label>
-  <button id="p-save" type="button">Save provider</button>
-  <p id="p-current"></p>
+<section class="card">
+  <h2>翻译服务</h2>
+  <div class="fld"><label for="p-name">服务名称</label><input id="p-name" type="text" placeholder="随便起个名，方便你认"></div>
+  <div class="fld"><label for="p-base">接口地址</label><input id="p-base" type="url" placeholder="https://api.example.com/v1"></div>
+  <div class="fld"><label for="p-model">模型</label><input id="p-model" type="text" placeholder="gpt-4o-mini"></div>
+  <div class="fld"><label for="p-key">API Key</label><input id="p-key" type="password" autocomplete="off" placeholder="只存这台设备，不上传"></div>
+  <p id="p-current" class="hint"></p>
+  <div class="card-actions"><button id="p-save" class="btn-primary" type="button">保存服务</button></div>
 </section>
 
-<section>
-  <h2>Translation</h2>
-  <label>Target language
+<section class="card">
+  <h2>阅读与发送</h2>
+  <div class="fld"><label for="target-lang">目标语言</label>
     <select id="target-lang">
-      <option value="zh-CN">Chinese (Simplified)</option>
+      <option value="zh-CN">简体中文</option>
       <option value="en">English</option>
-      <option value="ja">Japanese</option>
-      <option value="ko">Korean</option>
+      <option value="ja">日本語</option>
+      <option value="ko">한국어</option>
     </select>
+  </div>
+  <div class="fld"><span class="fld-label">显示方式</span>
+    <span class="seg" id="mode-seg" role="group" aria-label="翻译显示方式">
+      <button type="button" data-mode="bilingual">对照</button>
+      <button type="button" data-mode="replace">覆盖</button>
+    </span>
+  </div>
+  <p class="hint">对照是原文下面跟译文，覆盖是直接把原文换掉。你点翻译或总结时，本页正文才会发给上面填的服务；不点，什么都不会发。</p>
+</section>
+
+<section class="card">
+  <h2>视频</h2>
+  <div class="fld"><label for="key-dec">减速键</label><input id="key-dec" class="key" type="text" maxlength="1"></div>
+  <div class="fld"><label for="key-toggle">恢复键</label><input id="key-toggle" class="key" type="text" maxlength="1"></div>
+  <div class="fld"><label for="key-inc">加速键</label><input id="key-inc" class="key" type="text" maxlength="1"></div>
+  <p class="hint">每按一次变 0.1 倍；恢复键在 1 倍速和上次速度之间来回切。在输入框里打字时，这些键不会触发，放心打字。</p>
+  <div class="card-actions"><button id="keys-save" class="btn-primary" type="button">保存键位</button></div>
+</section>
+
+<section class="card">
+  <h2>隐藏规则</h2>
+  <label class="row">
+    <span class="row-text"><span class="row-title">通用预置规则</span><span class="row-desc">广告横幅、弹窗这类常见干扰，默认关着，开了才会藏</span></span>
+    <span class="tgl-wrap"><input id="preset-rules" class="tgl-input" type="checkbox"><span class="tgl"></span></span>
   </label>
-  <label>Mode
-    <select id="mode">
-      <option value="bilingual">Bilingual (对照)</option>
-      <option value="replace">Replace (覆盖)</option>
-    </select>
-  </label>
+  <pre id="rules-view" aria-label="按网站保存的隐藏规则"></pre>
+  <div class="card-actions"><button id="rules-clear" class="btn-ghost" type="button">清空全部规则</button></div>
 </section>
 
-<section>
-  <h2>Video speed keys</h2>
-  <label>Decrease <input id="key-dec" type="text" maxlength="1"></label>
-  <label>Toggle 1.0 / last <input id="key-toggle" type="text" maxlength="1"></label>
-  <label>Increase <input id="key-inc" type="text" maxlength="1"></label>
-  <button id="keys-save" type="button">Save keys</button>
+<section class="card">
+  <h2>数据与隐私</h2>
+  <div class="row"><span class="row-text"><span class="row-title">API Key</span><span class="row-desc">只存在这台设备的浏览器存储里，不经过任何服务器</span></span></div>
+  <div class="row"><span class="row-text"><span class="row-title">网页内容</span><span class="row-desc">只有你主动点翻译或总结时，正文才发给你的翻译服务</span></span></div>
+  <div class="row"><span class="row-text"><span class="row-title">隐藏规则与设置</span><span class="row-desc">按网站存在本机，删掉扩展就一起没了</span></span></div>
+  <div class="row"><span class="row-text"><span class="row-title">剪藏文件</span><span class="row-desc">直接下载到你电脑上，不做云端同步</span></span></div>
 </section>
 
-<section>
-  <h2>Hidden-element rules (per domain)</h2>
-  <label><input id="preset-rules" type="checkbox"> Enable generic preset rules (ads / popups)</label>
-  <pre id="rules-view"></pre>
-  <button id="rules-clear" type="button">Clear all rules</button>
-</section>
-
-<p id="status" role="status"></p>
+<p id="status" class="status" role="status"></p>
 <script type="module" src="options.js"></script>
 </body>
 </html>

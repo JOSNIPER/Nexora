@@ -1,20 +1,59 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <title>Nexora</title>
+<link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-<header><h1>Nexora</h1><button id="open-options" type="button">Settings</button></header>
-<section id="features" aria-label="Features"></section>
-<section aria-label="Current page actions">
-  <div class="row"><button data-action="translate" type="button">Translate page</button><button data-action="summarize" type="button">Summarize</button></div>
-  <div class="row"><button data-action="clip-md" type="button">Clip MD</button><button data-action="clip-html" type="button">Clip HTML</button></div>
-  <div class="row"><button data-action="snapshot" type="button">Video snapshot</button><button data-action="pick-hide" type="button">Hide element</button></div>
-  <p id="media-count">Media on this page: -</p>
-  <p id="status" role="status"></p>
+<header class="topbar">
+  <div class="brand"><img class="logo" src="../../assets/icons/icon128.png" alt="Nexora 标志"><span class="brand-name">Nexora</span></div>
+  <div class="top-actions">
+    <span id="state-pill" class="pill">运行中</span>
+    <button id="open-options" class="mini-btn" type="button">设置</button>
+  </div>
+</header>
+
+<section class="hero" aria-label="当前页概览">
+  <div id="media-count" class="hero-num">–</div>
+  <div class="hero-meta">
+    <div class="hero-label">当前页找到的媒体资源</div>
+    <div id="hidden-count" class="hero-sub">本站隐藏规则 0 条</div>
+  </div>
 </section>
+
+<nav class="tabs" role="tablist" aria-label="面板切换">
+  <button class="tab active" type="button" role="tab" data-tab="features" aria-selected="true">功能</button>
+  <button class="tab" type="button" role="tab" data-tab="page" aria-selected="false">当前页</button>
+</nav>
+
+<section id="panel-features" class="tabpanel" role="tabpanel" aria-label="功能开关">
+  <div id="features" class="card"></div>
+</section>
+
+<section id="panel-page" class="tabpanel hidden" role="tabpanel" aria-label="当前页操作">
+  <div class="card actions-card">
+    <button class="btn-primary action-main" data-action="translate" type="button">翻译此页</button>
+    <div class="action-grid">
+      <button class="btn-ghost" data-action="summarize" type="button">总结全文</button>
+      <button class="btn-ghost" data-action="snapshot" type="button">截取视频帧</button>
+      <button class="btn-ghost" data-action="clip-md" type="button">剪藏为 MD</button>
+      <button class="btn-ghost" data-action="clip-html" type="button">剪藏为 HTML</button>
+      <button class="btn-ghost" data-action="pick-hide" type="button">点选隐藏元素</button>
+    </div>
+    <p class="hint">翻译和总结会把本页正文发给你的翻译服务；剪藏只存到本地下载。</p>
+  </div>
+  <div class="card media-card">
+    <div class="media-head">
+      <span class="row-title">本页媒体</span>
+      <button id="media-refresh" class="mini-btn" type="button">刷新</button>
+    </div>
+    <ul id="media-list" class="media-list"><li class="media-empty">还没嗅探到媒体资源，播放一下视频再看看</li></ul>
+  </div>
+</section>
+
+<footer><p id="status" class="status" role="status"></p></footer>
 <script type="module" src="popup.js"></script>
 </body>
 </html>

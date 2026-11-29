@@ -1,0 +1,145 @@
+/* Nexora shared theme — design language referenced from flip-for-x (MIT),
+   reimplemented for this project. See docs/DESIGN.md. */
+:root {
+  --paper: #F5F3EE;
+  --ink: #1A1A18;
+  --muted: #66625A;
+  --card: #FFFFFF;
+  --yel: #FFD23F;
+  --line: #EEEAE2;
+  --seg: #EAE6DD;
+  --seg-inner: #F0EDE6;
+  --track: #DDD8CD;
+  --err-bg: #F6D9D2;
+  --err-ink: #A1301A;
+  --focus: #E0B200;
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: var(--font);
+  color: var(--ink);
+  background-color: var(--paper);
+  background-image: radial-gradient(circle, #DAD5CA 1px, transparent 1.2px);
+  background-size: 12px 12px;
+  background-position: 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* ---------- header / brand ---------- */
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.brand { display: flex; align-items: center; gap: 8px; }
+.logo { width: 26px; height: 26px; border-radius: 8px; flex: none; display: block; }
+.brand-name { font-size: 15px; font-weight: 700; }
+
+.pill {
+  background: var(--yel); color: var(--ink);
+  font-size: 11px; font-weight: 600;
+  padding: 3px 8px; border-radius: 6px; white-space: nowrap;
+}
+.pill.off { background: var(--seg); color: var(--muted); }
+
+/* ---------- cards & rows ---------- */
+.card {
+  background: var(--card);
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(60, 50, 30, .06);
+  padding: 6px 16px;
+}
+.card h2 { font-size: 14px; font-weight: 700; margin: 12px 0 2px; }
+
+.row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.row:last-child { border-bottom: none; }
+.row-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.row-title { font-weight: 600; font-size: 14px; }
+.row-desc { font-size: 12px; color: var(--muted); line-height: 1.45; }
+
+/* ---------- toggle switch (42x24, knob 18) ---------- */
+.tgl-wrap { position: relative; flex: none; display: inline-flex; }
+.tgl-input { position: absolute; opacity: 0; width: 42px; height: 24px; margin: 0; cursor: pointer; }
+.tgl {
+  width: 42px; height: 24px; border-radius: 999px;
+  background: var(--track); transition: background .15s;
+  position: relative; pointer-events: none; flex: none;
+}
+.tgl::after {
+  content: ""; position: absolute; top: 3px; left: 3px;
+  width: 18px; height: 18px; border-radius: 50%;
+  background: #fff; transition: transform .15s;
+  box-shadow: 0 1px 2px rgba(60, 50, 30, .18);
+}
+.tgl-input:checked + .tgl { background: var(--ink); }
+.tgl-input:checked + .tgl::after { transform: translateX(18px); }
+.tgl-input:focus-visible + .tgl { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* ---------- capsule tabs ---------- */
+.tabs {
+  display: flex; gap: 2px;
+  background: var(--seg); border-radius: 999px; padding: 3px;
+}
+.tab {
+  flex: 1; border: none; background: transparent; cursor: pointer;
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--muted);
+  padding: 6px 0; border-radius: 999px;
+}
+.tab.active { background: var(--ink); color: #fff; }
+
+/* ---------- segmented control ---------- */
+.seg {
+  display: inline-flex; gap: 2px;
+  background: var(--seg-inner); border-radius: 999px; padding: 3px;
+}
+.seg button {
+  border: none; background: transparent; cursor: pointer;
+  font: inherit; font-size: 13px; color: var(--muted);
+  padding: 5px 14px; border-radius: 999px;
+}
+.seg button.active { background: #fff; color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(60, 50, 30, .12); }
+
+/* ---------- buttons ---------- */
+.btn-primary {
+  border: none; cursor: pointer; font: inherit;
+  background: var(--ink); color: #fff; font-weight: 600;
+  border-radius: 999px; padding: 9px 18px; font-size: 14px;
+}
+.btn-primary:active { transform: translateY(1px); }
+.btn-ghost {
+  cursor: pointer; font: inherit; font-size: 13px; font-weight: 600;
+  background: #fff; color: var(--ink);
+  border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px;
+}
+.mini-btn {
+  cursor: pointer; font: inherit; font-size: 12px; font-weight: 600;
+  background: var(--seg-inner); color: var(--ink);
+  border: none; border-radius: 999px; padding: 4px 10px;
+}
+
+/* ---------- field rows (label left, borderless input right) ---------- */
+.fld {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 0; border-bottom: 1px solid var(--line);
+}
+.fld:last-child { border-bottom: none; }
+.fld > label, .fld > span.fld-label { color: var(--muted); font-size: 13px; flex: none; }
+.fld:focus-within > label, .fld:focus-within > span.fld-label { color: var(--ink); }
+.fld input, .fld select {
+  border: none; background: transparent; font: inherit; font-size: 14px;
+  color: var(--ink); text-align: right; min-width: 0; flex: 1;
+}
+.fld input:focus, .fld select:focus { outline: none; }
+.fld input.key { flex: none; width: 44px; text-align: center; font-weight: 700; text-transform: lowercase; }
+
+/* ---------- status / hints ---------- */
+.hl { background: var(--yel); border-radius: 4px; padding: 0 4px; font-weight: 600; }
+.hint { font-size: 12px; color: var(--muted); line-height: 1.55; }
+.status { font-size: 13px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
+.status.error { background: var(--err-bg); color: var(--err-ink); border-radius: 10px; padding: 8px 12px; }

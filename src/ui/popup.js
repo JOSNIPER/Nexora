@@ -1,21 +1,32 @@
 // Popup: feature switch overview + current-page quick actions.
+// Message protocol with background / content scripts is unchanged.
 
-const FEATURE_LABELS = {
-  translate: 'Translate',
-  ai: 'AI summary / clip',
-  videoSpeed: 'Video speed',
-  videoSnapshot: 'Video snapshot',
-  hider: 'Element hider',
-  mediaSniffer: 'Media sniffer',
-};
+const FEATURES = [
+  { key: 'translate', label: '网页翻译', desc: '对照或覆盖显示译文，代码块和输入框不会被翻' },
+  { key: 'ai', label: 'AI 总结与剪藏', desc: '把正文提出来总结，或存成 HTML / Markdown' },
+  { key: 'videoSpeed', label: '视频倍速', desc: 'A 减速、D 加速、S 在 1 倍速和上次速度间切换' },
+  { key: 'videoSnapshot', label: '视频截图', desc: '按视频原始分辨率存一帧，截不了会说明原因' },
+  { key: 'hider', label: '元素隐藏', desc: '点哪藏哪，广告和弹窗不再挡住内容' },
+  { key: 'mediaSniffer', label: '媒体嗅探', desc: '找出本页的视频和音频，列出来给你下载' },
+];
 
 const statusEl = document.getElementById('status');
-function setStatus(text) { statusEl.textContent = text || ''; }
+function setStatus(text, isError = false) {
+  statusEl.textContent = text || '';
+  statusEl.classList.toggle('error', Boolean(isError && text));
+}
 
 async function getSettings() {
   const res = await chrome.runtime.sendMessage({ type: 'nexora/settings/get' });
-  if (!res || !res.ok) throw new Error((res && res.error) || 'settings unavailable');
+  if (!res || !res.ok) throw new Error((res && res.error) || '设置读不到，先去设置页看看');
   return res.data;
+}
+
+function updatePill(settings) {
+  const pill = document.getElementById('state-pill');
+  const anyOn = FEATURES.some(({ key }) => settings.features && settings.features[key]);
+  pill.textContent = anyOn ? '运行中' : '已停用';
+  pill.classList.toggle('off', !anyOn);
 }
 
 async function renderFeatures() {
@@ -23,24 +34,46 @@ async function renderFeatures() {
   wrap.innerHTML = '';
   try {
     const settings = await getSettings();
-    for (const [key, label] of Object.entries(FEATURE_LABELS)) {
+    updatePill(settings);
+    for (const { key, label, desc } of FEATURES) {
       const row = document.createElement('label');
-      row.className = 'feature-row';
-      const span = document.createElement('span'); span.textContent = label;
-      const box = document.createElement('input'); box.type = 'checkbox';
+      row.className = 'row';
+      const text = document.createElement('span');
+      text.className = 'row-text';
+      const title = document.createElement('span'); title.className = 'row-title'; title.textContent = label;
+      const sub = document.createElement('span'); sub.className = 'row-desc'; sub.textContent = desc;
+      text.append(title, sub);
+      const tglWrap = document.createElement('span');
+      tglWrap.className = 'tgl-wrap';
+      const box = document.createElement('input');
+      box.type = 'checkbox'; box.className = 'tgl-input';
       box.checked = Boolean(settings.features[key]);
+      const tgl = document.createElement('span'); tgl.className = 'tgl';
       box.addEventListener('change', async () => {
         try {
           await chrome.runtime.sendMessage({ type: 'nexora/settings/set', payload: { features: { [key]: box.checked } } });
-          setStatus(`${label}: ${box.checked ? 'on' : 'off'} (reload page to apply)`);
-        } catch (err) { setStatus(String(err.message || err)); }
+          const fresh = await getSettings();
+          updatePill(fresh);
+          setStatus(`${label}已${box.checked ? '打开' : '关掉'}，刷新网页后生效`);
+        } catch (err) { setStatus(String(err.message || err), true); }
       });
-      row.append(span, box);
+      tglWrap.append(box, tgl);
+      row.append(text, tglWrap);
       wrap.appendChild(row);
     }
+    renderHiddenCount(settings);
   } catch (err) {
-    setStatus(String(err.message || err));
+    setStatus(String(err.message || err), true);
   }
+}
+
+async function renderHiddenCount(settings) {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const host = tab && tab.url ? new URL(tab.url).hostname : '';
+    const rules = (settings.hider && settings.hider.rulesByDomain && settings.hider.rulesByDomain[host]) || [];
+    document.getElementById('hidden-count').textContent = `本站隐藏规则 ${rules.length} 条`;
+  } catch { /* best-effort */ }
 }
 
 async function activeTabId() {
@@ -49,32 +82,93 @@ async function activeTabId() {
 }
 
 async function runAction(action) {
-  setStatus('Working…');
+  setStatus('处理中…');
   try {
     const tabId = await activeTabId();
-    if (!tabId) throw new Error('No active tab');
+    if (!tabId) throw new Error('找不到当前标签页');
     const res = await chrome.tabs.sendMessage(tabId, { type: 'nexora/action', action });
-    if (!res || !res.ok) throw new Error((res && res.error) || 'Action failed');
+    if (!res || !res.ok) throw new Error((res && res.error) || '这一步没做成');
     if (action === 'summarize' && res.data && res.data.summary) setStatus(res.data.summary.slice(0, 600));
-    else setStatus('Done.');
+    else if (action === 'pick-hide') setStatus('在页面上点一下要藏的东西就行，点错了去设置里删规则');
+    else setStatus('好了');
   } catch (err) {
-    setStatus(String(err.message || err));
+    setStatus(String(err.message || err), true);
   }
 }
 
-async function refreshMediaCount() {
+function fileNameOf(url) {
+  try {
+    const u = new URL(url);
+    const last = u.pathname.split('/').filter(Boolean).pop();
+    return last ? decodeURIComponent(last) : u.hostname;
+  } catch { return String(url).slice(0, 60); }
+}
+
+function renderMediaList(resources) {
+  const list = document.getElementById('media-list');
+  list.innerHTML = '';
+  document.getElementById('media-count').textContent = String(resources.length);
+  if (!resources.length) {
+    const li = document.createElement('li');
+    li.className = 'media-empty';
+    li.textContent = '还没嗅探到媒体资源，播放一下视频再看看';
+    list.appendChild(li);
+    return;
+  }
+  for (const r of resources) {
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    name.className = 'media-name'; name.textContent = fileNameOf(r.url); name.title = r.url;
+    const fmt = document.createElement('span');
+    fmt.className = 'media-fmt'; fmt.textContent = r.format || r.kind || 'media';
+    const btn = document.createElement('button');
+    btn.className = 'mini-btn'; btn.type = 'button'; btn.textContent = '下载';
+    btn.addEventListener('click', async () => {
+      try {
+        const res = await chrome.runtime.sendMessage({ type: 'nexora/media/download', payload: { url: r.url } });
+        if (!res || !res.ok) throw new Error((res && res.error) || '下载没开始');
+        setStatus('开始下载了，去浏览器下载列表里看进度');
+      } catch (err) { setStatus(String(err.message || err), true); }
+    });
+    li.append(name, fmt, btn);
+    list.appendChild(li);
+  }
+}
+
+async function refreshMedia() {
   try {
     const tabId = await activeTabId();
     if (!tabId) return;
+    // Fresh scan from the content script first; fall back to background's list.
+    try {
+      const live = await chrome.tabs.sendMessage(tabId, { type: 'nexora/action', action: 'media-list' });
+      if (live && live.ok && live.data && Array.isArray(live.data.resources)) {
+        renderMediaList(live.data.resources);
+        return;
+      }
+    } catch { /* fall through to background list */ }
     const res = await chrome.runtime.sendMessage({ type: 'nexora/media/list', tabId });
-    const n = res && res.ok ? (res.data.resources || []).length : 0;
-    document.getElementById('media-count').textContent = `Media on this page: ${n}`;
+    renderMediaList(res && res.ok ? (res.data.resources || []) : []);
   } catch { /* count is best-effort */ }
 }
+
+// Capsule tabs
+document.querySelectorAll('.tab').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach((t) => {
+      t.classList.toggle('active', t === tab);
+      t.setAttribute('aria-selected', t === tab ? 'true' : 'false');
+    });
+    document.getElementById('panel-features').classList.toggle('hidden', tab.dataset.tab !== 'features');
+    document.getElementById('panel-page').classList.toggle('hidden', tab.dataset.tab !== 'page');
+    if (tab.dataset.tab === 'page') refreshMedia();
+  });
+});
 
 document.querySelectorAll('[data-action]').forEach((btn) => {
   btn.addEventListener('click', () => runAction(btn.dataset.action));
 });
+document.getElementById('media-refresh').addEventListener('click', refreshMedia);
 document.getElementById('open-options').addEventListener('click', () => chrome.runtime.openOptionsPage());
 renderFeatures();
-refreshMediaCount();
+refreshMedia();

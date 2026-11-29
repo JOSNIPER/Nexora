@@ -1,8 +1,16 @@
-body { max-width: 720px; margin: 24px auto; padding: 0 16px; font: 14px/1.6 system-ui, sans-serif; color: #1f2937; }
-h1 { font-size: 20px; } h2 { font-size: 16px; margin-top: 24px; }
-label { display: block; margin: 8px 0; }
-label.row { display: flex; gap: 8px; align-items: center; }
-input[type="text"], input[type="url"], input[type="password"], select { min-width: 280px; padding: 4px 6px; }
-.note { color: #6b7280; }
-pre { background: #f9fafb; border: 1px solid #e5e7eb; padding: 8px; overflow: auto; }
-button { cursor: pointer; padding: 5px 10px; }
+/* Nexora options — page layout on top of theme.css */
+body { max-width: 680px; margin: 0 auto; padding: 28px 20px 40px; font-size: 14px; line-height: 1.55; }
+
+.page-title { font-size: 17px; }
+.intro { margin: 10px 2px 18px; }
+
+.card { padding: 8px 20px 16px; margin-bottom: 16px; }
+.card-actions { padding: 12px 0 4px; }
+
+#rules-view {
+  background: var(--seg-inner); border: 1px solid var(--line); border-radius: 10px;
+  padding: 10px 12px; overflow: auto; font-size: 12px; max-height: 220px; margin: 10px 0 2px;
+}
+
+#status { margin-top: 14px; }
+#status:empty { display: none; }

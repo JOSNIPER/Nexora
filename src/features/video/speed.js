@@ -44,10 +44,10 @@ function showOsd(rate) {
     if (!osdEl) {
       osdEl = document.createElement('div');
       osdEl.setAttribute('data-nexora-osd', '');
-      osdEl.style.cssText = 'position:fixed;top:16px;right:16px;z-index:2147483647;background:rgba(0,0,0,.75);color:#fff;padding:6px 10px;border-radius:6px;font:14px sans-serif;pointer-events:none';
+      osdEl.style.cssText = 'position:fixed;top:16px;right:16px;z-index:2147483647;background:#1A1A18;color:#FFD23F;padding:6px 14px;border-radius:999px;font:600 14px -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums;pointer-events:none';
       document.documentElement.appendChild(osdEl);
     }
-    osdEl.textContent = `${rate.toFixed(1)}x`;
+    osdEl.textContent = `${rate.toFixed(1)}×`;
     osdEl.style.display = 'block';
     clearTimeout(showOsd._t);
     showOsd._t = setTimeout(() => { if (osdEl) osdEl.style.display = 'none'; }, 1200);

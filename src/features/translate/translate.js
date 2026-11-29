@@ -51,10 +51,11 @@ export function applyTranslation(node, translated, mode) {
     node.nodeValue = translated;
     return true;
   }
-  // bilingual: keep original, append a clearly marked translation node after it.
+  // bilingual: keep original, append the translation below it, marked with a
+  // yellow left bar + muted smaller text (see docs/DESIGN.md / TECHNICAL_PLAN).
   const span = document.createElement('span');
   span.setAttribute('data-nexora-translation', '');
-  span.style.cssText = 'display:block;opacity:.85';
+  span.style.cssText = 'display:block;color:#66625A;font-size:.92em;line-height:1.5;border-left:3px solid #FFD23F;padding-left:8px;margin-top:2px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif';
   span.textContent = translated;
   parent.appendChild(span);
   return true;

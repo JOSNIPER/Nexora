@@ -1,9 +1,36 @@
-body { width: 320px; margin: 0; padding: 12px; font: 14px/1.5 system-ui, sans-serif; color: #1f2937; }
-header { display: flex; justify-content: space-between; align-items: center; }
-h1 { font-size: 16px; margin: 0; }
-.feature-row { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #e5e7eb; }
-.row { display: flex; gap: 8px; margin-top: 8px; }
-.row button { flex: 1; }
-button { cursor: pointer; padding: 5px 8px; }
-#status { white-space: pre-wrap; word-break: break-word; color: #374151; }
-#media-count { color: #6b7280; }
+/* Nexora popup — page layout on top of theme.css */
+body { width: 340px; padding: 14px 14px 10px; font-size: 14px; line-height: 1.5; }
+
+.top-actions { display: flex; align-items: center; gap: 6px; }
+
+.hero { display: flex; align-items: center; gap: 14px; padding: 16px 4px 12px; }
+.hero-num { font-size: 44px; font-weight: 800; line-height: 1; letter-spacing: -1px; }
+.hero-meta { display: flex; flex-direction: column; gap: 2px; }
+.hero-label { font-size: 13px; font-weight: 600; }
+.hero-sub { font-size: 12px; color: var(--muted); }
+
+.tabs { margin-bottom: 12px; }
+.tabpanel.hidden { display: none; }
+
+.actions-card { padding: 14px 16px; margin-bottom: 12px; }
+.action-main { width: 100%; }
+.action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.action-grid .btn-ghost:last-child { grid-column: span 2; }
+.actions-card .hint { margin: 10px 0 2px; }
+
+.media-card { padding-top: 10px; }
+.media-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 6px; }
+.media-list { list-style: none; margin: 0; padding: 0; }
+.media-list li {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 0; border-top: 1px solid var(--line);
+}
+.media-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.media-fmt {
+  flex: none; font-size: 11px; font-weight: 700; color: var(--ink);
+  background: var(--seg-inner); border-radius: 6px; padding: 2px 6px; text-transform: uppercase;
+}
+.media-empty { color: var(--muted); font-size: 12px; }
+
+footer { padding: 8px 2px 2px; }
+footer .status:empty { display: none; }
