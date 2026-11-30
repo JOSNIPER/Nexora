@@ -124,14 +124,21 @@ test('dom: GitHub-style markdown — code protected as a token, pre never a unit
   assert.equal(units.filter((u) => u.el.tagName === 'LI').length, 2);
 });
 
-test('dom: flex row units — bilingual clone spans the full row', () => {
+test('dom: flex row units — bilingual translation goes inside, row gains no new items', () => {
   const doc = fixture('<div style="display:flex"><div>Trending topic number one</div><div>· · ·</div></div>');
+  const row = doc.querySelector('div');
+  const before = row.children.length;
   const units = collectUnits(doc);
   const u = units.find((x) => extractUnit(x.el).text.includes('Trending topic'));
   assert.ok(u);
   const out = renderBlockUnit({ ...u, links: [] }, '热门话题第一名', 'bilingual');
-  assert.equal(out.style.flex, '0 0 100%');
+  // Inside the unit itself: the flex row's item count is unchanged, so
+  // nav/breadcrumb/table rows are never exploded by a sibling clone.
+  assert.equal(out.parentElement, u.el);
+  assert.equal(row.children.length, before);
+  assert.equal(out.style.display, 'block');
   restorePage(doc);
+  assert.equal(u.el.querySelector('[data-nexora-tr]'), null);
 });
 
 test('dom: table cells and a Reddit-style card', () => {
@@ -175,9 +182,24 @@ test('dom: open shadow DOM content is collected and rendered (Reddit shreddit ca
   assert.equal(shadow.querySelector('[data-nexora-tr]'), null, 'restore must reach into shadow trees');
 });
 
-test('dom: block clone keeps the slot attribute (slotted content must stay visible)', () => {
+test('dom: slotted content — bilingual inside keeps slot, replace clone carries it', () => {
   const doc = fixture('<div><p slot="text-body">A slotted body paragraph with enough text.</p></div>');
   const p = doc.querySelector('p');
-  const out = renderBlockUnit({ el: p, tier: 'block', links: [] }, '带 slot 的正文段落译文。', 'bilingual');
-  assert.equal(out.getAttribute('slot'), 'text-body');
+  const inner = renderBlockUnit({ el: p, tier: 'block', links: [] }, '带 slot 的正文段落译文。', 'bilingual');
+  assert.equal(inner.parentElement, p);
+  assert.equal(p.getAttribute('slot'), 'text-body');
+  restorePage(doc);
+  const clone = renderBlockUnit({ el: p, tier: 'block', links: [] }, '带 slot 的正文段落译文。', 'replace');
+  assert.equal(clone.getAttribute('slot'), 'text-body');
+  restorePage(doc);
+});
+
+test('dom: short inline badges go inline tier, long inline text stays block', () => {
+  const doc = fixture('<div><span style="display:inline-block">Public</span><span style="display:inline-block">This is a much longer inline note that reads like a real sentence fragment.</span></div>');
+  const units = collectUnits(doc);
+  const badge = units.find((u) => extractUnit(u.el).text === 'Public');
+  const long = units.find((u) => extractUnit(u.el).text.startsWith('This is a much longer'));
+  assert.ok(badge && badge.tier === 'inline', 'short badge must be inline tier');
+  assert.ok(long && long.tier === 'block', 'long inline text must stay block tier');
+  restorePage(doc);
 });

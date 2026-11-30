@@ -260,6 +260,15 @@ export function collectUnits(doc = document) {
     if (![...el.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim())) return;
     // 交互容器（X 到处用 div[role=button]）走行内层：替换文本，绝不克隆到下方。
     if (el.closest('a, button, [role="button"], [role="link"]')) { push(el, 'inline'); return; }
+    // 短小的行内盒（徽章、标签、计数丸）：译文包进内部会把丸撑大、看着
+    // 像粘连；按行内层就地替换，和按钮标签一致。长文本不走这条，
+    // 对照模式仍保留原文。
+    if (text.length <= 40) {
+      try {
+        const d = getComputedStyle(el).display;
+        if (d === 'inline' || d === 'inline-block' || d === 'inline-flex') { push(el, 'inline'); return; }
+      } catch { /* ignore */ }
+    }
     push(el, 'block');
   });
   }
@@ -319,36 +328,62 @@ function scrubTokens(root) {
 export function renderBlockUnit(unit, translated, mode) {
   const el = unit.el;
   processedEls.add(el);
-  const out = document.createElement(el.tagName);
+  if (mode === 'replace') {
+    // 覆盖：克隆顶替原文的位置、原文隐藏，布局里始终只有一个元素，
+    // 同级克隆在这里是安全的。
+    const out = document.createElement(el.tagName);
+    out.setAttribute('data-nexora-tr', '');
+    out.className = el.className || '';
+    // 被 slot 分发的元素（如 Reddit 正文容器）：克隆不带 slot 就不会被
+    // 投影显示，译文等于没出现——这是「翻了但看不见」的一类根源。
+    const slotName = el.getAttribute && el.getAttribute('slot');
+    if (slotName) out.setAttribute('slot', slotName);
+    out.setAttribute('dir', 'auto');
+    try {
+      out.style.color = readableColor(getComputedStyle(textBearingEl(el)).color, effectiveBackground(el));
+    } catch { /* inherit */ }
+    fillWithTokens(out, translated, unit.links);
+    scrubTokens(out);
+    el.after(out);
+    el.setAttribute('data-nexora-orig', '');
+    hideEl(el);
+    return out;
+  }
+  // 对照：译文包进原文元素内部（块级子元素）。同级克隆会成为 flex/grid
+  // 里的新成员：面包屑、导航、表格行会被整行克隆挤爆（GitHub 页头实测）。
+  // 包在内部只让原文元素自己长高，页面布局结构不变，也不复制原文的
+  // 边框/背景等外观。
+  const out = document.createElement('span');
   out.setAttribute('data-nexora-tr', '');
-  out.className = el.className || '';
-  // 被 slot 分发的元素（如 Reddit 正文容器）：克隆不带 slot 就不会被
-  // 投影显示，译文等于没出现——这是「翻了但看不见」的一类根源。
-  const slotName = el.getAttribute && el.getAttribute('slot');
-  if (slotName) out.setAttribute('slot', slotName);
   out.setAttribute('dir', 'auto');
-  // 颜色取真正承载文字的后代（X 上容器的 color 是浅色主题墨色，深色页会消失），
-  // 再与有效背景验对比度，不合格换可读兜底色。
+  out.style.display = 'block';
   try {
     out.style.color = readableColor(getComputedStyle(textBearingEl(el)).color, effectiveBackground(el));
   } catch { /* inherit */ }
   fillWithTokens(out, translated, unit.links);
   scrubTokens(out);
-  // flex/grid 行里克隆会挤压原文：占满整行。
+  // 原文自己是 flex/grid 容器时，译文作为子项要占满一行，别和原文挤在一行。
   try {
-    const pd = el.parentElement ? getComputedStyle(el.parentElement).display : '';
-    if (pd === 'flex' || pd === 'inline-flex') out.style.flex = '0 0 100%';
-    else if (pd === 'grid' || pd === 'inline-grid') out.style.gridColumn = '1 / -1';
+    const d = getComputedStyle(el).display;
+    if (d === 'flex' || d === 'inline-flex') out.style.flex = '0 0 100%';
+    else if (d === 'grid' || d === 'inline-grid') out.style.gridColumn = '1 / -1';
   } catch { /* ignore */ }
-  el.after(out);
-  if (mode === 'replace') {
-    el.setAttribute('data-nexora-orig', '');
-    el.style.display = 'none';
-  }
+  el.appendChild(out);
   return out;
 }
 
 const inlineOriginals = new WeakMap(); // el -> 替换前的 innerHTML（供还原）
+
+// 隐藏原文前记下它本来的 inline display，还原时精确恢复；
+// 本来没有的就整段摘掉 style 属性，不留 style="" 残迹。
+const origDisplay = new WeakMap();
+function hideEl(el) { if (!origDisplay.has(el)) origDisplay.set(el, el.style.display); el.style.display = 'none'; }
+function unhideEl(el) {
+  const prev = origDisplay.get(el);
+  if (prev) el.style.display = prev; else el.style.removeProperty('display');
+  if (el.style.length === 0) el.removeAttribute('style');
+  origDisplay.delete(el);
+}
 
 /**
  * 行内单元在两种模式下都替换文本。旧版追加后缀产生过「Show more 显示更多」
@@ -382,13 +417,13 @@ function hideBlockUnit(unit) {
   const el = unit.el;
   processedEls.add(el);
   el.setAttribute('data-nexora-blocked-orig', '');
-  el.style.display = 'none';
+  hideEl(el);
   const ph = document.createElement('div');
   ph.setAttribute('data-nexora-blocked', '');
   ph.style.cssText = 'opacity:.55;font-size:.85em;padding:2px 0;cursor:pointer';
   ph.textContent = '已按你的设置隐藏一条谩骂内容，点这里显示';
   ph.addEventListener('click', () => {
-    el.style.removeProperty('display');
+    unhideEl(el);
     el.removeAttribute('data-nexora-blocked-orig');
     ph.remove();
   });
@@ -409,7 +444,7 @@ export function restorePage(doc = (typeof document !== 'undefined' ? document : 
       el.removeAttribute('data-nexora-repl');
     });
     root.querySelectorAll('[data-nexora-orig], [data-nexora-blocked-orig]').forEach((el) => {
-      el.style.removeProperty('display');
+      unhideEl(el);
       el.removeAttribute('data-nexora-orig');
       el.removeAttribute('data-nexora-blocked-orig');
     });

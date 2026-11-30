@@ -7,6 +7,18 @@ import { classifyResource } from './features/media/sniffer.js';
 
 const mediaByTab = new Map();
 
+// 内容脚本在重型页面上注册监听较晚：右键菜单/快捷键的首发消息可能撞上
+// 「接收端不存在」，重试几次再放弃，别静默失效。
+async function sendToTab(tabId, action) {
+  for (let i = 0; i < 4; i++) {
+    try { return await chrome.tabs.sendMessage(tabId, { type: 'nexora/action', action }); }
+    catch (e) {
+      if (i === 3 || !/Receiving end does not exist|Could not establish connection/.test(String((e && e.message) || e))) throw e;
+      await new Promise((r) => setTimeout(r, 700));
+    }
+  }
+}
+
 function addMedia(tabId, resources) {
   const seen = new Map((mediaByTab.get(tabId) || []).map((r) => [r.url, r]));
   for (const r of resources || []) if (r && r.url && !seen.has(r.url)) seen.set(r.url, r);
@@ -100,7 +112,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
       try {
         if (!tab || !tab.id) return;
         const action = { 'nexora-translate': 'translate', 'nexora-hide': 'pick-hide', 'nexora-translate-input': 'translate-input' }[info.menuItemId];
-        if (action) await chrome.tabs.sendMessage(tab.id, { type: 'nexora/action', action });
+        if (action) await sendToTab(tab.id, action);
       } catch (err) { console.warn('[Nexora] context menu action failed', err); }
     });
     chrome.tabs.onRemoved.addListener((tabId) => mediaByTab.delete(tabId));
@@ -118,7 +130,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
         if (command === 'toggle-window') { await toggleFloatWindow(); return; }
         if (command !== 'toggle-translate') return;
         const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-        if (tab && tab.id) await chrome.tabs.sendMessage(tab.id, { type: 'nexora/action', action: 'translate-toggle' });
+        if (tab && tab.id) await sendToTab(tab.id, 'translate-toggle');
       } catch (err) { console.warn('[Nexora] command failed', err); }
     });
   } catch (err) {

@@ -34,9 +34,21 @@ async function activeTab() {
 async function sendAction(action) {
   const tab = await activeTab();
   if (!tab || !tab.id) throw new Error('找不到当前标签页');
-  const res = await chrome.tabs.sendMessage(tab.id, { type: 'nexora/action', action });
-  if (!res || !res.ok) throw new Error((res && res.error) || '这一步没做成');
-  return res.data;
+  // 重型页面上内容脚本注册监听较晚，首发消息会撞上「接收端不存在」；
+  // 这种错误重试几次通常就通了，别让用户觉得按钮没反应。
+  let lastErr = null;
+  for (let i = 0; i < 4; i++) {
+    try {
+      const res = await chrome.tabs.sendMessage(tab.id, { type: 'nexora/action', action });
+      if (!res || !res.ok) throw new Error((res && res.error) || '这一步没做成');
+      return res.data;
+    } catch (e) {
+      lastErr = e;
+      if (!/Receiving end does not exist|Could not establish connection/.test(String((e && e.message) || e))) throw e;
+      await new Promise((r) => setTimeout(r, 700));
+    }
+  }
+  throw lastErr;
 }
 
 // ---------- 本页 ----------
