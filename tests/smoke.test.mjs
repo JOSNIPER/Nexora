@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { generateSelector, isSafeSelector } from '../src/features/hider/hider.js';
-import { nextRate, toggleRate, clampRate, isEditableTarget } from '../src/features/video/speed.js';
+import { nextRate, toggleRate, clampRate, isEditableTarget, speedKeyAction } from '../src/features/video/speed.js';
 import { classifyResource, dedupeResources } from '../src/features/media/sniffer.js';
 import { skeletonKey, stripTokenLiterals, dropStrayTokens, ensureFinalPunctuation, detectUnitLang, unitTargetFor, effectiveEngine, contrastRatio, readableColor, parseColor } from '../src/features/translate/translate.js';
 import { parseBatchResponse, parseBatchFull, buildBatchUserMsg, stripLeak, callWithFailover, orderedProviders, languageName } from '../src/features/translate/providers.js';
@@ -36,6 +36,13 @@ test('speed: rate calculation, clamping and S toggle', () => {
   assert.equal(nextRate(1.0, 0.1), 1.1);
   assert.equal(nextRate(1.0, -0.1), 0.9);
   assert.equal(nextRate(4.0, 0.1), 4.0);
+  // v0.1.33：倍速键命中判定（命中即吞事件覆盖站点快进/快退，逻辑在 speed.js 的捕获监听）。
+  const keys = { decrease: 'a', toggle: 's', increase: 'd' };
+  assert.equal(speedKeyAction('a', keys), 'decrease');
+  assert.equal(speedKeyAction('D', keys), 'increase');
+  assert.equal(speedKeyAction('s', keys), 'toggle');
+  assert.equal(speedKeyAction('j', keys), null);
+  assert.equal(speedKeyAction('', keys), null);
   assert.equal(nextRate(0.1, -0.1), 0.1);
   assert.equal(clampRate(1.25), 1.3);
   assert.deepEqual(toggleRate(1.5, 1.0), { rate: 1.0, lastRate: 1.5 });
@@ -129,7 +136,7 @@ test('translate: dropped final punctuation is restored (user-reported)', () => {
 test('manifest: floating window with Alt+N toggle, no side panel, version 0.1.25', async () => {
   const { readFile } = await import('node:fs/promises');
   const m = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
-  assert.equal(m.version, '0.1.32');
+  assert.equal(m.version, '0.1.33');
   assert.equal(m.side_panel, undefined);
   assert.ok(!m.permissions.includes('sidePanel'));
   assert.equal(m.action.default_popup, undefined);

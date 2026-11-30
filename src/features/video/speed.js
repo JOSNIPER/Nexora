@@ -21,6 +21,16 @@ export function toggleRate(current, lastRate) {
   return { rate: 1.0, lastRate: cur };
 }
 
+/** 按键 → 倍速动作（decrease / toggle / increase），不匹配返回 null。键位可配。 */
+export function speedKeyAction(key, keys) {
+  const k = String(key || '').toLowerCase();
+  if (!k || !keys) return null;
+  if (k === keys.decrease) return 'decrease';
+  if (k === keys.increase) return 'increase';
+  if (k === keys.toggle) return 'toggle';
+  return null;
+}
+
 export function isEditableTarget(target) {
   if (!target) return false;
   const tag = String(target.tagName || '').toUpperCase();
@@ -63,26 +73,44 @@ export function initVideoSpeed(settings, onRateChange) {
   if (cfg.lastRate) state.lastRate = cfg.lastRate;
   if (cfg.currentRate) state.rate = cfg.currentRate;
 
+  // 倍速键与站点自己的快捷键冲突时以倍速为准（用户要求）：不少播放器把
+  // A/D 或用户改键后的同一批键用作快退/快进，一次按键不能既调速又跳进度。
+  // 捕获阶段先于页面处理，命中倍速键就整段吞掉事件（preventDefault +
+  // stopPropagation + stopImmediatePropagation），页面不会再收到这次按键。
+  const swallow = (ev) => {
+    try { ev.preventDefault(); } catch { /* ignore */ }
+    try { ev.stopPropagation(); } catch { /* ignore */ }
+    try { ev.stopImmediatePropagation(); } catch { /* ignore */ }
+  };
+  const matched = (ev) => {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return null;
+    if (isEditableTarget(ev.target)) return null;
+    return speedKeyAction(ev.key, state.keys);
+  };
   const onKey = (ev) => {
     try {
-      if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-      if (isEditableTarget(ev.target)) return;
-      const key = String(ev.key || '').toLowerCase();
-      let changed = false;
-      if (key === state.keys.decrease) { applyRate(nextRate(state.rate, -state.step)); changed = true; }
-      else if (key === state.keys.increase) { applyRate(nextRate(state.rate, state.step)); changed = true; }
-      else if (key === state.keys.toggle) {
+      const action = matched(ev);
+      if (!action) return;
+      if (action === 'decrease') applyRate(nextRate(state.rate, -state.step));
+      else if (action === 'increase') applyRate(nextRate(state.rate, state.step));
+      else {
         const r = toggleRate(state.rate, state.lastRate);
-        state.lastRate = r.lastRate; applyRate(r.rate); changed = true;
+        state.lastRate = r.lastRate; applyRate(r.rate);
       }
-      if (changed && typeof onRateChange === 'function') {
+      swallow(ev);
+      if (typeof onRateChange === 'function') {
         onRateChange({ currentRate: state.rate, lastRate: state.lastRate });
       }
     } catch (err) {
       console.warn('[Nexora] videoSpeed key handler failed', err);
     }
   };
+  // 个别播放器在 keypress / keyup 上做快进快退，命中倍速键的这两个阶段也一并吞掉，
+  // 只吞不调速（调速只在 keydown 发生一次）。
+  const onSwallowOnly = (ev) => { try { if (matched(ev)) swallow(ev); } catch { /* ignore */ } };
   document.addEventListener('keydown', onKey, true);
+  document.addEventListener('keypress', onSwallowOnly, true);
+  document.addEventListener('keyup', onSwallowOnly, true);
   // 动态新增的 video 也跟上已保存倍率。
   const mo = new MutationObserver(() => {
     document.querySelectorAll('video').forEach((v) => {
@@ -90,5 +118,10 @@ export function initVideoSpeed(settings, onRateChange) {
     });
   });
   try { mo.observe(document.documentElement, { childList: true, subtree: true }); } catch { /* ignore */ }
-  return () => { document.removeEventListener('keydown', onKey, true); mo.disconnect(); };
+  return () => {
+    document.removeEventListener('keydown', onKey, true);
+    document.removeEventListener('keypress', onSwallowOnly, true);
+    document.removeEventListener('keyup', onSwallowOnly, true);
+    mo.disconnect();
+  };
 }

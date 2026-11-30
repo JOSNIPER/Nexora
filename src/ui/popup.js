@@ -200,7 +200,7 @@ async function refreshTranslateState() {
     trState = { on: Boolean(data && data.on), always: Boolean(data && data.always), site: (data && data.site) || '', skipped: Boolean(data && data.skipped) };
     // 两个开关是「本站始终翻译」（持久）；「翻译此页」按钮只管这一次，
     // 它的文案随本页会话状态走。
-    document.querySelectorAll('#site-toggle, #site-toggle-2').forEach((el) => { el.checked = trState.always; });
+    document.querySelectorAll('#site-toggle-2').forEach((el) => { el.checked = trState.always; });
     const tb = document.querySelector('[data-action="translate"]');
     if (tb) tb.textContent = trState.on ? '还原原文' : '翻译此页';
     const bn = $('blocked-note');
@@ -221,7 +221,7 @@ async function runAlwaysTranslate(on) {
 
 // ---------- 接线 ----------
 
-document.querySelectorAll('#site-toggle, #site-toggle-2').forEach((box) => {
+document.querySelectorAll('#site-toggle-2').forEach((box) => {
   box.addEventListener('change', () => runAlwaysTranslate(box.checked));
 });
 document.querySelectorAll('[data-action]').forEach((btn) => {
