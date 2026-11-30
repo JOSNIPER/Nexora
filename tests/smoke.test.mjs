@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 import { generateSelector, isSafeSelector } from '../src/features/hider/hider.js';
@@ -43,6 +44,12 @@ test('speed: rate calculation, clamping and S toggle', () => {
   assert.equal(speedKeyAction('s', keys), 'toggle');
   assert.equal(speedKeyAction('j', keys), null);
   assert.equal(speedKeyAction('', keys), null);
+  // v0.1.34：倍速全局共享——speed.js 监听存储变化跨标签/框架实时同步；
+  // 子框架脚本也要初始化倍速，嵌入播放器跟同一倍率。
+  const speedSrc = readFileSync(new URL('../src/features/video/speed.js', import.meta.url), 'utf8');
+  assert.ok(speedSrc.includes('chrome.storage.onChanged'), 'speed sync listens to storage changes');
+  const frameSrc = readFileSync(new URL('../src/content/frame-media.js', import.meta.url), 'utf8');
+  assert.ok(frameSrc.includes('initVideoSpeed'), 'subframes init video speed');
   assert.equal(nextRate(0.1, -0.1), 0.1);
   assert.equal(clampRate(1.25), 1.3);
   assert.deepEqual(toggleRate(1.5, 1.0), { rate: 1.0, lastRate: 1.5 });
@@ -136,7 +143,7 @@ test('translate: dropped final punctuation is restored (user-reported)', () => {
 test('manifest: floating window with Alt+N toggle, no side panel, version 0.1.25', async () => {
   const { readFile } = await import('node:fs/promises');
   const m = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
-  assert.equal(m.version, '0.1.33');
+  assert.equal(m.version, '0.1.34');
   assert.equal(m.side_panel, undefined);
   assert.ok(!m.permissions.includes('sidePanel'));
   assert.equal(m.action.default_popup, undefined);

@@ -111,6 +111,30 @@ export function initVideoSpeed(settings, onRateChange) {
   document.addEventListener('keydown', onKey, true);
   document.addEventListener('keypress', onSwallowOnly, true);
   document.addEventListener('keyup', onSwallowOnly, true);
+  // 页面里已有的 video 立刻跟上全局倍率（静态写在 HTML 里的 video 不会触发
+  // 下面的 MutationObserver，不补这一步它们要等下一次按键才变速）。
+  document.querySelectorAll('video').forEach((v) => { try { v.playbackRate = state.rate; } catch { /* ignore */ } });
+  // 倍速全局共享（用户定版）：倍率持久化在设置里，任一标签/框架改速都会写存储；
+  // 这里监听存储变化，把别处改的倍率实时同步到本页所有 video，不必等刷新。
+  // 同步路径只应用不回写，不会形成回环；本页自己改速触发的变化因数值相等自动跳过。
+  let onStorage = null;
+  try {
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+      onStorage = (changes, area) => {
+        try {
+          if (area !== 'local') return;
+          const vs = changes.nexoraSettings && changes.nexoraSettings.newValue
+            ? changes.nexoraSettings.newValue.videoSpeed : null;
+          if (!vs) return;
+          if (typeof vs.lastRate === 'number') state.lastRate = clampRate(vs.lastRate);
+          if (typeof vs.currentRate === 'number' && clampRate(vs.currentRate) !== state.rate) {
+            applyRate(vs.currentRate);
+          }
+        } catch { /* ignore */ }
+      };
+      chrome.storage.onChanged.addListener(onStorage);
+    }
+  } catch { /* ignore */ }
   // 动态新增的 video 也跟上已保存倍率。
   const mo = new MutationObserver(() => {
     document.querySelectorAll('video').forEach((v) => {
@@ -122,6 +146,7 @@ export function initVideoSpeed(settings, onRateChange) {
     document.removeEventListener('keydown', onKey, true);
     document.removeEventListener('keypress', onSwallowOnly, true);
     document.removeEventListener('keyup', onSwallowOnly, true);
+    if (onStorage) { try { chrome.storage.onChanged.removeListener(onStorage); } catch { /* ignore */ } }
     mo.disconnect();
   };
 }
