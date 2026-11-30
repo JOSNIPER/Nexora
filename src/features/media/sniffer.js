@@ -52,10 +52,13 @@ export function classifyResource(url, contentType) {
   if (lower.includes('.m3u8')) return { ...base, ext: 'm3u8', format: 'm3u8', kind: 'stream' };
   if (lower.includes('.mpd')) return { ...base, ext: 'mpd', format: 'dash', kind: 'stream' };
   // 分段播放器（如 YouTube）用 mime 参数而非扩展名暴露媒体，那些是流分段。
+  // 保留完整 mime（列表里要分清视频分段/音频分段），itag 也进名字——
+  // 否则一列条目全叫 videoplayback，根本分不清谁是谁。
   const mime = params ? String(params.get('mime') || '').toLowerCase() : '';
   if (mime.startsWith('video/') || mime.startsWith('audio/')) {
     const subtype = mime.split('/')[1] || 'stream';
-    return { ...base, ext: subtype, format: subtype, kind: 'segment' };
+    const itag = params.get('itag');
+    return { ...base, name: itag ? `${base.name} (itag ${itag})` : base.name, ext: subtype, format: subtype, kind: 'segment', mime };
   }
   const ext = (pathname.split('.').pop() || '').toLowerCase().split(/[?#]/)[0];
   const kind = EXT_TYPES[ext];

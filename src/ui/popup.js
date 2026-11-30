@@ -58,8 +58,8 @@ async function runAction(action) {
   try {
     const data = await sendAction(action);
     if (action === 'translate') {
-      if (data && data.toggled === 'off') setStatus('本站自动翻译关了，页面已还原，这个站以后不再自动翻');
-      else if (data) setStatus(`本站自动翻译开了：先翻 ${data.translated}/${data.total} 段，往下刷、切页出现的新内容会自动翻${data.capped ? '（内容很多，靠后的滚动到再翻）' : ''}`);
+      if (data && data.toggled === 'off') setStatus('这一页的翻译关了，页面已还原');
+      else if (data) setStatus(`翻译开了：先翻 ${data.translated}/${data.total} 段，这页新出现的内容也会跟着翻；关掉或离开这页就停${data.capped ? '（内容很多，靠后的滚动到再翻）' : ''}`);
       refreshTranslateState();
     } else if (action === 'pick-hide') setStatus('在页面上点一下要藏的东西就行，点错了去设置里删规则');
     else setStatus('好了');
@@ -197,19 +197,32 @@ function renderProviderList(settings) {
 async function refreshTranslateState() {
   try {
     const data = await sendAction('translate-state');
-    trState = { on: Boolean(data && data.on), site: (data && data.site) || '', skipped: Boolean(data && data.skipped) };
-    // 本站开关与面板其他开关共用同一个滑动开关组件。
-    document.querySelectorAll('#site-toggle, #site-toggle-2').forEach((el) => { el.checked = trState.on; });
+    trState = { on: Boolean(data && data.on), always: Boolean(data && data.always), site: (data && data.site) || '', skipped: Boolean(data && data.skipped) };
+    // 两个开关是「本站始终翻译」（持久）；「翻译此页」按钮只管这一次，
+    // 它的文案随本页会话状态走。
+    document.querySelectorAll('#site-toggle, #site-toggle-2').forEach((el) => { el.checked = trState.always; });
+    const tb = document.querySelector('[data-action="translate"]');
+    if (tb) tb.textContent = trState.on ? '还原原文' : '翻译此页';
     const bn = $('blocked-note');
     if (bn) bn.textContent = data && data.blocked ? `，已挡下谩骂 ${data.blocked} 条` : '';
     updateSkipButton();
   } catch { /* 本页内容脚本还没就绪 */ }
 }
 
+async function runAlwaysTranslate(on) {
+  setStatus('处理中…');
+  try {
+    const data = await sendAction('translate-always', { on });
+    if (data && data.always) setStatus('本站始终翻译开了：以后每次打开这个站都会自动翻');
+    else setStatus('本站始终翻译关了：以后打开这个站默认不翻，要翻点「翻译此页」或按 Alt+T');
+  } catch (err) { setStatus(String(err.message || err), true); }
+  refreshTranslateState();
+}
+
 // ---------- 接线 ----------
 
 document.querySelectorAll('#site-toggle, #site-toggle-2').forEach((box) => {
-  box.addEventListener('change', () => runAction('translate'));
+  box.addEventListener('change', () => runAlwaysTranslate(box.checked));
 });
 document.querySelectorAll('[data-action]').forEach((btn) => {
   btn.addEventListener('click', () => runAction(btn.dataset.action));

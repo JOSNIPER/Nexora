@@ -92,7 +92,10 @@ async function refreshMedia() {
         mediaPaused = Boolean(res.data.paused);
       }
     } catch { /* 只用实时扫描 */ }
-    mediaAll = [...byUrl.values()];
+    // 可直接下载/播放的排前面，分段沉底——否则 YouTube/B 站一打开就是
+    // 满屏分段，真正的视频文件反而找不到。
+    const KIND_RANK = { video: 0, audio: 1, stream: 2, segment: 3 };
+    mediaAll = [...byUrl.values()].sort((a, b) => (KIND_RANK[a.kind] ?? 9) - (KIND_RANK[b.kind] ?? 9));
     for (const u of [...mediaSelected]) if (!byUrl.has(u)) mediaSelected.delete(u);
     $('media-count').textContent = String(mediaAll.length);
     $('media-pause').textContent = mediaPaused ? '继续捕捉' : '暂停捕捉';
@@ -141,7 +144,8 @@ function mediaRow(r) {
   name.title = r.url;
   const sub = document.createElement('div');
   sub.className = 'media-sub';
-  sub.textContent = [r.format || r.ext || '', formatSize(r.size), r.duration ? fmtTime(r.duration) : '', (r.vw && r.vh) ? `${r.vw}x${r.vh}` : ''].filter(Boolean).join(' · ');
+  const segKind = r.kind === 'segment' && r.mime ? (r.mime.startsWith('audio/') ? '音频分段' : '视频分段') : '';
+  sub.textContent = [segKind, r.format || r.ext || '', formatSize(r.size), r.duration ? fmtTime(r.duration) : '', (r.vw && r.vh) ? `${r.vw}x${r.vh}` : ''].filter(Boolean).join(' · ');
   main.append(name, sub);
   const btnPreview = document.createElement('button');
   btnPreview.className = 'mini'; btnPreview.type = 'button';

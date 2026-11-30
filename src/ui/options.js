@@ -155,7 +155,7 @@ async function init() {
     renderProviders(null);
     $('target-lang').value = s.translate.targetLang || 'zh-CN';
     $('toggle-mod').value = String(s.translate.toggleModifier || 'alt').toLowerCase();
-    $('toggle-key').value = String(s.translate.toggleKey || 'f').toUpperCase();
+    $('toggle-key').value = String(s.translate.toggleKey || 't').toUpperCase();
     $('key-dec').value = String(s.videoSpeed.keys.decrease || '').toUpperCase();
     $('key-toggle').value = String(s.videoSpeed.keys.toggle || '').toUpperCase();
     $('key-inc').value = String(s.videoSpeed.keys.increase || '').toUpperCase();
@@ -171,8 +171,8 @@ $('p-add').addEventListener('click', () => {
 });
 $('toggle-key').addEventListener('change', async (e) => {
   const v = e.target.value.trim().toLowerCase();
-  e.target.value = (v || 'f').toUpperCase();
-  try { await setSettings({ translate: { toggleKey: v || 'f' } }); setStatus('快捷键存好了，刷新网页后生效'); }
+  e.target.value = (v || 't').toUpperCase();
+  try { await setSettings({ translate: { toggleKey: v || 't' } }); setStatus('快捷键存好了，刷新网页后生效'); }
   catch (err) { setStatus(String(err.message || err), true); }
 });
 $('toggle-mod').addEventListener('change', async (e) => {

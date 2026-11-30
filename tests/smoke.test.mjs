@@ -129,11 +129,15 @@ test('translate: dropped final punctuation is restored (user-reported)', () => {
 test('manifest: floating window with Alt+N toggle, no side panel, version 0.1.25', async () => {
   const { readFile } = await import('node:fs/promises');
   const m = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
-  assert.equal(m.version, '0.1.31');
+  assert.equal(m.version, '0.1.32');
   assert.equal(m.side_panel, undefined);
   assert.ok(!m.permissions.includes('sidePanel'));
   assert.equal(m.action.default_popup, undefined);
   assert.equal(m.commands['toggle-window'].suggested_key.default, 'Alt+N');
+  // v0.1.32：翻译快捷键默认 Alt+T；子框架媒体观察脚本注册（all_frames）。
+  assert.equal(m.commands['toggle-translate'].suggested_key.default, 'Alt+T');
+  const frameScript = m.content_scripts.find((cs) => cs.all_frames);
+  assert.ok(frameScript && frameScript.js.includes('src/content/frame-media.js'));
 });
 
 test('translate: per-unit direction decisions (flip-style switches)', () => {
@@ -220,8 +224,11 @@ test('settings: defaults and deep merge', () => {
   const merged = mergeSettings(structuredClone(DEFAULT_SETTINGS), { translate: { targetLang: 'en' } });
   assert.equal(merged.translate.targetLang, 'en');
   assert.deepEqual(DEFAULT_SETTINGS.translate.autoSites, []);
-  assert.equal(DEFAULT_SETTINGS.translate.toggleKey, 'f');
+  assert.equal(DEFAULT_SETTINGS.translate.toggleKey, 't');
   assert.equal(DEFAULT_SETTINGS.translate.toggleModifier, 'alt');
+  // v0.1.32 迁移：旧默认组合 Alt+F 迁到 T；自选的 Ctrl+F 不动。
+  assert.equal(migrateSettings({ translate: { toggleKey: 'f', toggleModifier: 'alt' } }).translate.toggleKey, 't');
+  assert.equal(migrateSettings({ translate: { toggleKey: 'f', toggleModifier: 'ctrl' } }).translate.toggleKey, 'f');
   const withSite = mergeSettings(structuredClone(DEFAULT_SETTINGS), { translate: { autoSites: ['x.com'] } });
   assert.deepEqual(withSite.translate.autoSites, ['x.com']);
 });

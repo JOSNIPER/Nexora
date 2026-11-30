@@ -7,6 +7,26 @@ import { classifyResource } from './features/media/sniffer.js';
 
 const mediaByTab = new Map();
 
+// 捕获列表的持久层（v0.1.32）：MV3 的 service worker 闲置约 30 秒就被
+// 杀，内存 Map 随之清零——用户看完一会儿视频再打开媒体页就是空列表。
+// 写一份到 storage.session（浏览器关闭才清，与「关浏览器即清」的产品
+// 口径一致），SW 重启后 list 时合并回来。
+const MEDIA_KEY_PREFIX = 'nexoraMediaTab:';
+function persistMedia(tabId) {
+  try {
+    chrome.storage.session.set({ [MEDIA_KEY_PREFIX + tabId]: mediaByTab.get(tabId) || [] }).catch(() => {});
+  } catch { /* 配额满等情况只丢持久层，内存列表照常 */ }
+}
+async function persistedMedia(tabId) {
+  try {
+    const d = await chrome.storage.session.get(MEDIA_KEY_PREFIX + tabId);
+    return Array.isArray(d[MEDIA_KEY_PREFIX + tabId]) ? d[MEDIA_KEY_PREFIX + tabId] : [];
+  } catch { return []; }
+}
+function dropPersistedMedia(tabId) {
+  try { chrome.storage.session.remove(MEDIA_KEY_PREFIX + tabId).catch(() => {}); } catch { /* ignore */ }
+}
+
 // 内容脚本在重型页面上注册监听较晚：右键菜单/快捷键的首发消息可能撞上
 // 「接收端不存在」，重试几次再放弃，别静默失效。
 async function sendToTab(tabId, action) {
@@ -34,6 +54,7 @@ function addMedia(tabId, resources) {
     }
   }
   mediaByTab.set(tabId, [...seen.values()].slice(-300));
+  persistMedia(tabId);
   return seen.size;
 }
 
@@ -76,12 +97,20 @@ const handlers = {
   },
   'nexora/media/list': async (_payload, sender, message) => {
     const tabId = message.tabId ?? (sender && sender.tab ? sender.tab.id : 0);
+    // 内存里没有（SW 刚重启）就把 session 持久层合并回来。
+    const saved = await persistedMedia(tabId);
+    if (saved.length) addMedia(tabId, saved);
     return { resources: mediaByTab.get(tabId) || [], paused: capturePaused };
   },
   'nexora/media/clear': async (payload, sender, message) => {
     const tabId = message.tabId ?? (sender && sender.tab ? sender.tab.id : 0);
-    if (payload && payload.all) mediaByTab.clear();
-    else mediaByTab.delete(tabId);
+    if (payload && payload.all) {
+      for (const id of mediaByTab.keys()) dropPersistedMedia(id);
+      mediaByTab.clear();
+    } else {
+      mediaByTab.delete(tabId);
+      dropPersistedMedia(tabId);
+    }
     return { cleared: true };
   },
   'nexora/media/set-paused': async (payload) => {
@@ -138,7 +167,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
         if (action) await sendToTab(tab.id, action);
       } catch (err) { console.warn('[Nexora] context menu action failed', err); }
     });
-    chrome.tabs.onRemoved.addListener((tabId) => mediaByTab.delete(tabId));
+    chrome.tabs.onRemoved.addListener((tabId) => { mediaByTab.delete(tabId); dropPersistedMedia(tabId); });
     // 网络层媒体捕获：重型 SPA 的 performance 缓冲很快被挤掉（X 上曾扫到 0），
     // webRequest 才是可靠来源，与嗅探器共用分类规则。响应头带大小与
     // Content-Type：无扩展名的媒体 URL 靠它分类，大小直接进列表。

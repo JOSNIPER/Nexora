@@ -8,6 +8,13 @@ const H = await import('../src/features/media/hls.js');
 
 test('media: classify by extension, mime param and content-type', () => {
   assert.equal(S.classifyResource('https://cdn.x.com/v/clip.mp4?t=1').kind, 'video');
+  // v0.1.32：mime 分段保留完整 mime 并把 itag 写进名字，分得清音视频。
+  const seg = S.classifyResource('https://rr.googlevideo.com/videoplayback?id=x&itag=137&mime=video%2Fmp4');
+  assert.equal(seg.kind, 'segment');
+  assert.equal(seg.mime, 'video/mp4');
+  assert.ok(seg.name.includes('itag 137'));
+  const aseg = S.classifyResource('https://rr.googlevideo.com/videoplayback?id=x&itag=140&mime=audio%2Fmp4');
+  assert.equal(aseg.mime, 'audio/mp4');
   assert.equal(S.classifyResource('https://cdn.x.com/a/song.m4a').kind, 'audio');
   assert.equal(S.classifyResource('https://video.twimg.com/amplify/123/pl/abc.m3u8?tag=29').format, 'm3u8');
   assert.equal(S.classifyResource('https://x.com/dash/manifest.mpd').format, 'dash');

@@ -16,30 +16,69 @@
 
   var state = { hider: null, media: null, lastEditable: null };
 
-  // 本站翻译开关：面板按钮、Alt+F、自定义快捷键共用。开 = 记住本站域名并
-  // 持续翻译新内容；关 = 忘掉域名并还原页面。
-  async function toggleSiteAuto() {
+  // 翻译开关机制（v0.1.32 起）：
+  // - 手动翻译（面板「翻译此页」、快捷键、右键菜单）：只管当前这次打开
+  //   的页面——开就翻、关就还原，不记站点；下次打开默认不译。
+  // - 本站始终翻译（面板里的开关）：把域名记进 autoSites，之后每次打开
+  //   这个站都自动翻译；关掉时连当前页一并还原。
+  // sessionOn 是本页会话的目标状态，同步翻转：快速连点时不靠异步的
+  // 会话状态判定开关（首遍要跑几秒，靠它判定会把「关」误判成「开」）。
+  var sessionOn = null;
+
+  function guardSkipSite(tc) {
+    if ((tc.skipSites || []).indexOf(location.hostname) >= 0) {
+      throw new Error('这个站在你的「不翻译名单」里，先在面板的翻译服务里把它移出来');
+    }
+  }
+
+  async function toggleManualTranslate() {
+    var settings = (await getSettings()) || {};
+    var tt = await load('src/features/translate/translate.js');
+    guardSkipSite(settings.translate || {});
+    var wantOn = sessionOn === null ? !tt.isAutoActive() : !sessionOn;
+    sessionOn = wantOn;
+    if (!wantOn) {
+      var offRes = tt.stopAutoTranslate();
+      return { toggled: 'off', site: location.hostname, restored: offRes.restored };
+    }
+    try {
+      var onRes = await tt.startAutoTranslate(settings);
+      return { toggled: 'on', site: location.hostname, translated: onRes.translated, total: onRes.total, capped: onRes.capped };
+    } catch (e) { sessionOn = false; throw e; }
+  }
+
+  async function setAlwaysTranslate(on) {
     var settings = (await getSettings()) || {};
     var tt = await load('src/features/translate/translate.js');
     var host = location.hostname;
     var tc = settings.translate || {};
-    if ((tc.skipSites || []).indexOf(host) >= 0) {
-      throw new Error('这个站在你的「不翻译名单」里，先在面板的翻译服务里把它移出来');
-    }
+    guardSkipSite(tc);
     var sites = (tc.autoSites || []).slice();
-    // 开/关按设置里的名单判定，不按内容脚本的内存状态：首遍翻译要跑
-    // 几秒，内存状态滞后时按它判定会把「关」误判成「开」再开一遍。
-    if (sites.indexOf(host) >= 0) {
-      var offRes = tt.stopAutoTranslate();
+    var has = sites.indexOf(host) >= 0;
+    if (typeof on !== 'boolean') on = !has;
+    if (on) {
+      if (!has) {
+        sites.push(host);
+        await send('nexora/settings/set', { translate: { autoSites: sites } });
+      }
+      sessionOn = true;
+      if (!tt.isAutoActive()) {
+        try {
+          var r = await tt.startAutoTranslate(settings);
+          return { always: true, toggled: 'on', site: host, translated: r.translated, total: r.total, capped: r.capped };
+        } catch (e) { sessionOn = false; throw e; }
+      }
+      return { always: true, toggled: 'on', site: host, alreadyOn: true };
+    }
+    if (has) {
       await send('nexora/settings/set', { translate: { autoSites: sites.filter(function (h) { return h !== host; }) } });
-      return { toggled: 'off', site: host, restored: offRes.restored };
     }
-    var onRes = await tt.startAutoTranslate(settings);
-    if (sites.indexOf(host) < 0) {
-      sites.push(host);
-      await send('nexora/settings/set', { translate: { autoSites: sites } });
+    sessionOn = false;
+    if (tt.isAutoActive()) {
+      var off = tt.stopAutoTranslate();
+      return { always: false, toggled: 'off', site: host, restored: off.restored };
     }
-    return { toggled: 'on', site: host, translated: onRes.translated, total: onRes.total, capped: onRes.capped };
+    return { always: false, toggled: 'off', site: host };
   }
 
   async function init() {
@@ -49,11 +88,13 @@
     try {
       var tt = await load('src/features/translate/translate.js');
       var tc = settings.translate || {};
-      // 本站此前开过自动翻译且不在不翻译名单：直接启动，新内容自动翻。
-      if ((tc.autoSites || []).indexOf(location.hostname) >= 0 && (tc.skipSites || []).indexOf(location.hostname) < 0) {
-        tt.startAutoTranslate(settings).catch(function (e) { console.warn('[Nexora] auto translate start failed', e); });
+      // 只有「本站始终翻译」名单里的站才在打开时自动翻译，其余站点
+      // 一律默认不译，等用户点「翻译此页」或按快捷键。
+      sessionOn = (tc.autoSites || []).indexOf(location.hostname) >= 0 && (tc.skipSites || []).indexOf(location.hostname) < 0;
+      if (sessionOn) {
+        tt.startAutoTranslate(settings).catch(function (e) { sessionOn = false; console.warn('[Nexora] auto translate start failed', e); });
       }
-      // 自定义快捷键（修饰键 Alt/Ctrl/Shift + 键，默认 Alt+F；
+      // 自定义快捷键（修饰键 Alt/Ctrl/Shift + 键，默认 Alt+T；
       // manifest 命令覆盖默认值）。在输入框里打字时不触发。
       document.addEventListener('keydown', function (e) {
         try {
@@ -63,13 +104,13 @@
           if (mod !== 'alt' && e.altKey) return;
           if (mod !== 'ctrl' && e.ctrlKey) return;
           if (mod !== 'shift' && e.shiftKey) return;
-          var want = String(tc.toggleKey || 'f').toLowerCase();
+          var want = String(tc.toggleKey || 't').toLowerCase();
           if (!want || String(e.key || '').toLowerCase() !== want) return;
           var t = e.target;
           var tag = t && t.tagName ? String(t.tagName).toUpperCase() : '';
           if (tag === 'INPUT' || tag === 'TEXTAREA' || (t && t.isContentEditable)) return;
           e.preventDefault();
-          toggleSiteAuto().catch(function (err) { console.warn('[Nexora] shortcut toggle failed', err); });
+          toggleManualTranslate().catch(function (err) { console.warn('[Nexora] shortcut toggle failed', err); });
         } catch (err) { /* isolated */ }
       });
       // 记住最后右键点过的可编辑区：右键菜单「翻译这个输入框」对它下手。
@@ -165,7 +206,9 @@
         switch (message.action) {
           case 'translate':
           case 'translate-toggle':
-            return { ok: true, data: await toggleSiteAuto() };
+            return { ok: true, data: await toggleManualTranslate() };
+          case 'translate-always':
+            return { ok: true, data: await setAlwaysTranslate(message.payload && message.payload.on) };
           case 'translate-input':
             return { ok: true, data: await translateInput(settings) };
           case 'translate-state': {
@@ -175,7 +218,8 @@
             return {
               ok: true,
               data: {
-                on: Boolean(ts.isAutoActive() || (tc2.autoSites || []).indexOf(location.hostname) >= 0),
+                on: Boolean(ts.isAutoActive()),
+                always: (tc2.autoSites || []).indexOf(location.hostname) >= 0,
                 site: location.hostname,
                 skipped: (tc2.skipSites || []).indexOf(location.hostname) >= 0,
                 blocked: st.blocked || 0,
