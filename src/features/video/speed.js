@@ -31,6 +31,19 @@ export function speedKeyAction(key, keys) {
   return null;
 }
 
+/**
+ * 一次按键要不要交给倍速处理（纯判定，供单测）：带任何修饰键（含 Shift）、
+ * 在可编辑元素里、或页面根本没有 <video> 时都不要——无视频的页面（GitHub /
+ * Gmail / 游戏等）有自己的 A/S/D 快捷键，倍速不该在那儿吞键、弹 OSD、还顺手
+ * 改掉其他标签正在播的全局倍率。
+ */
+export function shouldHandleSpeedKey(evLike, keys) {
+  if (!evLike) return null;
+  if (evLike.ctrlKey || evLike.metaKey || evLike.altKey || evLike.shiftKey) return null;
+  if (evLike.editable || !evLike.hasVideo) return null;
+  return speedKeyAction(evLike.key, keys);
+}
+
 export function isEditableTarget(target) {
   if (!target) return false;
   const tag = String(target.tagName || '').toUpperCase();
@@ -83,9 +96,15 @@ export function initVideoSpeed(settings, onRateChange) {
     try { ev.stopImmediatePropagation(); } catch { /* ignore */ }
   };
   const matched = (ev) => {
-    if (ev.ctrlKey || ev.metaKey || ev.altKey) return null;
-    if (isEditableTarget(ev.target)) return null;
-    return speedKeyAction(ev.key, state.keys);
+    // 捕获阶段 ev.target 可能是 Shadow DOM 的宿主元素，真实目标在
+    // composedPath 首项——不取它，影子里的输入框打字会丢 a/s/d。
+    const realTarget = (typeof ev.composedPath === 'function' && ev.composedPath()[0]) || ev.target;
+    return shouldHandleSpeedKey({
+      key: ev.key,
+      ctrlKey: ev.ctrlKey, metaKey: ev.metaKey, altKey: ev.altKey, shiftKey: ev.shiftKey,
+      editable: isEditableTarget(realTarget),
+      hasVideo: Boolean(document.querySelector('video')),
+    }, state.keys);
   };
   const onKey = (ev) => {
     try {
@@ -126,6 +145,8 @@ export function initVideoSpeed(settings, onRateChange) {
           const vs = changes.nexoraSettings && changes.nexoraSettings.newValue
             ? changes.nexoraSettings.newValue.videoSpeed : null;
           if (!vs) return;
+          if (vs.keys) state.keys = { ...state.keys, ...vs.keys };
+          if (typeof vs.step === 'number' && vs.step > 0) state.step = vs.step;
           if (typeof vs.lastRate === 'number') state.lastRate = clampRate(vs.lastRate);
           if (typeof vs.currentRate === 'number' && clampRate(vs.currentRate) !== state.rate) {
             applyRate(vs.currentRate);
@@ -135,11 +156,17 @@ export function initVideoSpeed(settings, onRateChange) {
       chrome.storage.onChanged.addListener(onStorage);
     }
   } catch { /* ignore */ }
-  // 动态新增的 video 也跟上已保存倍率。
+  // 动态新增的 video 也跟上已保存倍率。回调节流：重型 SPA 里 DOM 变化成串
+  // 出现，每次都全量 querySelectorAll 是无谓开销，200ms 内合并成一次。
+  let moTimer = null;
   const mo = new MutationObserver(() => {
-    document.querySelectorAll('video').forEach((v) => {
-      if (v.playbackRate !== state.rate) { try { v.playbackRate = state.rate; } catch { /* ignore */ } }
-    });
+    if (moTimer) return;
+    moTimer = setTimeout(() => {
+      moTimer = null;
+      document.querySelectorAll('video').forEach((v) => {
+        if (v.playbackRate !== state.rate) { try { v.playbackRate = state.rate; } catch { /* ignore */ } }
+      });
+    }, 200);
   });
   try { mo.observe(document.documentElement, { childList: true, subtree: true }); } catch { /* ignore */ }
   return () => {
@@ -147,6 +174,7 @@ export function initVideoSpeed(settings, onRateChange) {
     document.removeEventListener('keypress', onSwallowOnly, true);
     document.removeEventListener('keyup', onSwallowOnly, true);
     if (onStorage) { try { chrome.storage.onChanged.removeListener(onStorage); } catch { /* ignore */ } }
+    if (moTimer) { clearTimeout(moTimer); moTimer = null; }
     mo.disconnect();
   };
 }

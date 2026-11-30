@@ -73,10 +73,18 @@ export function transmuxToMp4(bufs, muxjs) {
     try {
       const parts = [];
       const tx = new muxjs.mp4.Transmuxer({ remux: true });
-      tx.on('data', (seg) => { if (seg.initSegment) parts.push(seg.initSegment); if (seg.data) parts.push(seg.data); });
+      // initSegment 只收一次：每个 data 事件都带一份，重复写入会让 MP4 里
+      // 出现多个 ftyp/moov。flush 只能在全部 push 完后调一次——mux.js 每次
+      // flush 都触发 done，在循环里调会让 Promise 在首片就 resolve、截断后续。
+      let initPushed = false;
+      tx.on('data', (seg) => {
+        if (!initPushed && seg.initSegment) { parts.push(seg.initSegment); initPushed = true; }
+        if (seg.data) parts.push(seg.data);
+      });
       tx.on('done', () => resolvePromise(new Blob(parts, { type: 'video/mp4' })));
       tx.on('error', (e) => reject(new Error('转封装失败：' + (e && e.message ? e.message : '未知错误'))));
-      for (const b of bufs) { tx.push(new Uint8Array(b)); tx.flush(); }
+      for (const b of bufs) tx.push(new Uint8Array(b));
+      tx.flush();
     } catch (e) { reject(e); }
   });
 }

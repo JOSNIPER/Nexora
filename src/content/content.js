@@ -98,13 +98,14 @@
       // manifest 命令覆盖默认值）。在输入框里打字时不触发。
       document.addEventListener('keydown', function (e) {
         try {
-          var mod = String(tc.toggleModifier || 'alt').toLowerCase();
+          var tcNow = settings.translate || {}; // 每次按键读当前设置，改键位不用刷新页面
+          var mod = String(tcNow.toggleModifier || 'alt').toLowerCase();
           var modDown = mod === 'ctrl' ? e.ctrlKey : mod === 'shift' ? e.shiftKey : e.altKey;
           if (!modDown || e.metaKey) return;
           if (mod !== 'alt' && e.altKey) return;
           if (mod !== 'ctrl' && e.ctrlKey) return;
           if (mod !== 'shift' && e.shiftKey) return;
-          var want = String(tc.toggleKey || 't').toLowerCase();
+          var want = String(tcNow.toggleKey || 't').toLowerCase();
           if (!want || String(e.key || '').toLowerCase() !== want) return;
           var t = e.target;
           var tag = t && t.tagName ? String(t.tagName).toUpperCase() : '';
@@ -160,6 +161,22 @@
       });
       mo.observe(document.documentElement, { childList: true, subtree: true });
     } catch (e) { console.warn('[Nexora] MutationObserver failed', e); }
+
+    // 设置在别处改了（设置页清隐藏规则、改快捷键）时刷新本地引用，不用
+    // 刷新页面：隐藏规则先全量还原再按新规则重应用，删掉的规则立刻失效；
+    // 不刷新的话，上面的 MutationObserver 会一直拿旧规则把删掉的又藏回去。
+    try {
+      chrome.storage.onChanged.addListener(function (changes, area) {
+        if (area !== 'local' || !changes.nexoraSettings) return;
+        getSettings().then(function (fresh) {
+          if (!fresh) return;
+          settings = fresh;
+          try {
+            if (state.hider) { state.hider.restoreAll(); state.hider.initHider(settings, location.hostname); }
+          } catch (e) { /* isolated */ }
+        }).catch(function () {});
+      });
+    } catch (e) { /* isolated */ }
   }
 
   // 输入框翻译：replyLang 决定目标语言（follow = 与对方语言互译）。

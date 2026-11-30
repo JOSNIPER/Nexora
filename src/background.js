@@ -40,7 +40,13 @@ async function sendToTab(tabId, action) {
 }
 
 let capturePaused = false;
-chrome.storage.local.get('nexoraMediaPaused').then((d) => { capturePaused = Boolean(d && d.nexoraMediaPaused); }).catch(() => {});
+// SW 被 webRequest 唤醒时这段异步读取还没回来，capturePaused 用初始 false
+// 会在暂停状态下漏捕一段。把初始化 Promise 缓存下来，关键路径先等它。
+const capturePausedReady = chrome.storage.local.get('nexoraMediaPaused')
+  .then((d) => { capturePaused = Boolean(d && d.nexoraMediaPaused); })
+  .catch(() => {});
+let capturePausedReadyDone = false;
+capturePausedReady.then(() => { capturePausedReadyDone = true; });
 
 function addMedia(tabId, resources) {
   const seen = new Map((mediaByTab.get(tabId) || []).map((r) => [r.url, r]));
@@ -92,10 +98,12 @@ const handlers = {
   'nexora/settings/set': async (payload) => saveSettings(payload || {}),
   'nexora/media/report': async (payload, sender) => {
     const tabId = sender && sender.tab ? sender.tab.id : 0;
+    await capturePausedReady;
     if (capturePaused) return { count: (mediaByTab.get(tabId) || []).length };
     return { count: addMedia(tabId, payload.resources || []) };
   },
   'nexora/media/list': async (_payload, sender, message) => {
+    await capturePausedReady;
     const tabId = message.tabId ?? (sender && sender.tab ? sender.tab.id : 0);
     // 内存里没有（SW 刚重启）就把 session 持久层合并回来。
     const saved = await persistedMedia(tabId);
@@ -107,6 +115,13 @@ const handlers = {
     if (payload && payload.all) {
       for (const id of mediaByTab.keys()) dropPersistedMedia(id);
       mediaByTab.clear();
+      // SW 重启后内存是空的，只遍历内存会漏掉持久层里的残留（下次打开
+      // 媒体页又冒出来）。把 session 里所有捕获键一并清掉。
+      try {
+        const all = await chrome.storage.session.get(null);
+        const keys = Object.keys(all || {}).filter((k) => k.startsWith(MEDIA_KEY_PREFIX));
+        if (keys.length) await chrome.storage.session.remove(keys);
+      } catch { /* ignore */ }
     } else {
       mediaByTab.delete(tabId);
       dropPersistedMedia(tabId);
@@ -154,10 +169,15 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
       } catch { /* ignore */ }
     });
     chrome.runtime.onInstalled.addListener(() => {
+      // onInstalled 在扩展更新时也触发，先清再建，避免同 ID 重复创建报错。
       try {
-        chrome.contextMenus.create({ id: 'nexora-translate', title: 'Nexora: Translate page', contexts: ['page'] });
-        chrome.contextMenus.create({ id: 'nexora-hide', title: 'Nexora: Hide element', contexts: ['page'] });
-        chrome.contextMenus.create({ id: 'nexora-translate-input', title: 'Nexora: Translate this input', contexts: ['editable'] });
+        chrome.contextMenus.removeAll(() => {
+          try {
+            chrome.contextMenus.create({ id: 'nexora-translate', title: 'Nexora: Translate page', contexts: ['page'] });
+            chrome.contextMenus.create({ id: 'nexora-hide', title: 'Nexora: Hide element', contexts: ['page'] });
+            chrome.contextMenus.create({ id: 'nexora-translate-input', title: 'Nexora: Translate this input', contexts: ['editable'] });
+          } catch (err) { console.warn('[Nexora] contextMenus setup failed', err); }
+        });
       } catch (err) { console.warn('[Nexora] contextMenus setup failed', err); }
     });
     chrome.contextMenus.onClicked.addListener(async (info, tab) => {
@@ -171,18 +191,27 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
     // 网络层媒体捕获：重型 SPA 的 performance 缓冲很快被挤掉（X 上曾扫到 0），
     // webRequest 才是可靠来源，与嗅探器共用分类规则。响应头带大小与
     // Content-Type：无扩展名的媒体 URL 靠它分类，大小直接进列表。
+    const captureFromDetails = (details) => {
+      if (!details || details.tabId < 0 || !details.url) return;
+      let size; let contentType = '';
+      for (const h of details.responseHeaders || []) {
+        const n = String(h.name || '').toLowerCase();
+        if (n === 'content-length') { const v = parseInt(h.value, 10); if (Number.isFinite(v)) size = v; }
+        if (n === 'content-type') contentType = String(h.value || '');
+      }
+      const r = classifyResource(details.url, contentType);
+      if (r) addMedia(details.tabId, [{ ...r, size, mime: contentType.split(';')[0] || undefined, ts: Date.now() }]);
+    };
     chrome.webRequest.onCompleted.addListener((details) => {
       try {
         if (capturePaused) return;
-        if (!details || details.tabId < 0 || !details.url) return;
-        let size; let contentType = '';
-        for (const h of details.responseHeaders || []) {
-          const n = String(h.name || '').toLowerCase();
-          if (n === 'content-length') { const v = parseInt(h.value, 10); if (Number.isFinite(v)) size = v; }
-          if (n === 'content-type') contentType = String(h.value || '');
+        // 暂停标志的存储读取还没回来时先等它落地再处理，免得 SW 刚被
+        // webRequest 唤醒就在暂停状态下漏捕开头一段。
+        if (!capturePausedReadyDone) {
+          capturePausedReady.then(() => { if (!capturePaused) captureFromDetails(details); });
+          return;
         }
-        const r = classifyResource(details.url, contentType);
-        if (r) addMedia(details.tabId, [{ ...r, size, mime: contentType.split(';')[0] || undefined, ts: Date.now() }]);
+        captureFromDetails(details);
       } catch { /* isolated */ }
     }, { urls: ['http://*/*', 'https://*/*'] }, ['responseHeaders']);
     chrome.commands.onCommand.addListener(async (command) => {

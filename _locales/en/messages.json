@@ -1,187 +1,157 @@
 {
- "appDescription": {
-  "message": "Web page translation, media sniffing and downloads, video speed control and frame capture, and element hiding in one extension."
- },
- "appName": {
-  "message": "Nexora"
- },
- "uiActionClipHtml": {
-  "message": "Clip as HTML"
- },
- "uiActionClipMd": {
-  "message": "Clip as MD"
- },
- "uiActionHint": {
-  "message": "Translate and Summarize send this page's text to your provider; clips are only downloaded locally."
- },
- "uiActionPickHide": {
-  "message": "Pick an element to hide"
- },
- "uiActionSnapshot": {
-  "message": "Capture video frame"
- },
- "uiActionSummarize": {
-  "message": "Summarize"
- },
- "uiActionTranslate": {
-  "message": "Translate this page"
- },
- "uiDone": {
-  "message": "Done"
- },
- "uiDownload": {
-  "message": "Download"
- },
- "uiFeatureAi": {
-  "message": "AI summary & clipping"
- },
- "uiFeatureAiDesc": {
-  "message": "Summarize the main text, or save it as HTML / Markdown"
- },
- "uiFeatureHider": {
-  "message": "Element hider"
- },
- "uiFeatureHiderDesc": {
-  "message": "Click anything to hide it; ads and popups stop blocking content"
- },
- "uiFeatureMediaSniffer": {
-  "message": "Media sniffer"
- },
- "uiFeatureMediaSnifferDesc": {
-  "message": "Finds video and audio on this page and lists them for download"
- },
- "uiFeatureTranslate": {
-  "message": "Web translation"
- },
- "uiFeatureTranslateDesc": {
-  "message": "Bilingual or replace mode; code blocks and inputs are never translated"
- },
- "uiFeatureVideoSnapshot": {
-  "message": "Video snapshot"
- },
- "uiFeatureVideoSnapshotDesc": {
-  "message": "Saves a frame at the video's original resolution, or explains why it can't"
- },
- "uiFeatureVideoSpeed": {
-  "message": "Video speed"
- },
- "uiFeatureVideoSpeedDesc": {
-  "message": "A slows down, D speeds up, S toggles between 1x and your last rate"
- },
- "uiHiddenRules": {
-  "message": "$COUNT$ hide rules on this site",
-  "placeholders": {
-   "count": {
-    "content": "$1"
-   }
+  "appDescription": {
+    "message": "Web page translation, media sniffing and downloads, video speed control and frame capture, and element hiding in one extension."
+  },
+  "appName": {
+    "message": "Nexora"
+  },
+  "uiActionHint": {
+    "message": "Translate and Summarize send this page's text to your provider; clips are only downloaded locally."
+  },
+  "uiActionPickHide": {
+    "message": "Pick an element to hide"
+  },
+  "uiActionSnapshot": {
+    "message": "Capture video frame"
+  },
+  "uiActionTranslate": {
+    "message": "Translate this page"
+  },
+  "uiDone": {
+    "message": "Done"
+  },
+  "uiDownload": {
+    "message": "Download"
+  },
+  "uiFeatureHider": {
+    "message": "Element hider"
+  },
+  "uiFeatureHiderDesc": {
+    "message": "Click anything to hide it; ads and popups stop blocking content"
+  },
+  "uiFeatureMediaSniffer": {
+    "message": "Media sniffer"
+  },
+  "uiFeatureMediaSnifferDesc": {
+    "message": "Finds video and audio on this page and lists them for download"
+  },
+  "uiFeatureTranslate": {
+    "message": "Web translation"
+  },
+  "uiFeatureTranslateDesc": {
+    "message": "Bilingual or replace mode; code blocks and inputs are never translated"
+  },
+  "uiFeatureVideoSnapshot": {
+    "message": "Video snapshot"
+  },
+  "uiFeatureVideoSnapshotDesc": {
+    "message": "Saves a frame at the video's original resolution, or explains why it can't"
+  },
+  "uiFeatureVideoSpeed": {
+    "message": "Video speed"
+  },
+  "uiFeatureVideoSpeedDesc": {
+    "message": "A slows down, D speeds up, S toggles between 1x and your last rate"
+  },
+  "uiHiddenRules": {
+    "message": "$COUNT$ hide rules on this site",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "uiMediaEmpty": {
+    "message": "No media sniffed yet — play a video and check again"
+  },
+  "uiMediaOnPage": {
+    "message": "Media resources found on this page"
+  },
+  "uiMediaTitle": {
+    "message": "Media on this page"
+  },
+  "uiOptClearRules": {
+    "message": "Clear all rules"
+  },
+  "uiOptHider": {
+    "message": "Hide rules"
+  },
+  "uiOptKeyDecrease": {
+    "message": "Slower key"
+  },
+  "uiOptKeyIncrease": {
+    "message": "Faster key"
+  },
+  "uiOptKeyToggle": {
+    "message": "Reset key"
+  },
+  "uiOptPresetRules": {
+    "message": "Generic preset rules"
+  },
+  "uiOptPresetRulesDesc": {
+    "message": "Common annoyances like ad banners and popups; off by default"
+  },
+  "uiOptPrivacy": {
+    "message": "Data & privacy"
+  },
+  "uiOptProvider": {
+    "message": "Translation provider"
+  },
+  "uiOptProviderBase": {
+    "message": "Base URL"
+  },
+  "uiOptProviderKey": {
+    "message": "API Key"
+  },
+  "uiOptProviderKeyHint": {
+    "message": "Stored on this device only, never uploaded"
+  },
+  "uiOptProviderModel": {
+    "message": "Model"
+  },
+  "uiOptProviderName": {
+    "message": "Provider name"
+  },
+  "uiOptReading": {
+    "message": "Reading & sending"
+  },
+  "uiOptSaveKeys": {
+    "message": "Save keys"
+  },
+  "uiOptSaveProvider": {
+    "message": "Save provider"
+  },
+  "uiOptSavedLocally": {
+    "message": "Settings stay on this device"
+  },
+  "uiOptTargetLang": {
+    "message": "Target language"
+  },
+  "uiOptTitle": {
+    "message": "Nexora Settings"
+  },
+  "uiOptVideo": {
+    "message": "Video"
+  },
+  "uiRefresh": {
+    "message": "Refresh"
+  },
+  "uiRunning": {
+    "message": "Running"
+  },
+  "uiSaved": {
+    "message": "Saved"
+  },
+  "uiSettings": {
+    "message": "Settings"
+  },
+  "uiStopped": {
+    "message": "Off"
+  },
+  "uiTabPage": {
+    "message": "This page"
+  },
+  "uiWorking": {
+    "message": "Working…"
   }
- },
- "uiMediaEmpty": {
-  "message": "No media sniffed yet — play a video and check again"
- },
- "uiMediaOnPage": {
-  "message": "Media resources found on this page"
- },
- "uiMediaTitle": {
-  "message": "Media on this page"
- },
- "uiOptClearRules": {
-  "message": "Clear all rules"
- },
- "uiOptFeatures": {
-  "message": "Features"
- },
- "uiOptHider": {
-  "message": "Hide rules"
- },
- "uiOptKeyDecrease": {
-  "message": "Slower key"
- },
- "uiOptKeyIncrease": {
-  "message": "Faster key"
- },
- "uiOptKeyToggle": {
-  "message": "Reset key"
- },
- "uiOptMode": {
-  "message": "Display mode"
- },
- "uiOptModeBilingual": {
-  "message": "Bilingual"
- },
- "uiOptModeReplace": {
-  "message": "Replace"
- },
- "uiOptPresetRules": {
-  "message": "Generic preset rules"
- },
- "uiOptPresetRulesDesc": {
-  "message": "Common annoyances like ad banners and popups; off by default"
- },
- "uiOptPrivacy": {
-  "message": "Data & privacy"
- },
- "uiOptProvider": {
-  "message": "Translation provider"
- },
- "uiOptProviderBase": {
-  "message": "Base URL"
- },
- "uiOptProviderKey": {
-  "message": "API Key"
- },
- "uiOptProviderKeyHint": {
-  "message": "Stored on this device only, never uploaded"
- },
- "uiOptProviderModel": {
-  "message": "Model"
- },
- "uiOptProviderName": {
-  "message": "Provider name"
- },
- "uiOptReading": {
-  "message": "Reading & sending"
- },
- "uiOptSaveKeys": {
-  "message": "Save keys"
- },
- "uiOptSaveProvider": {
-  "message": "Save provider"
- },
- "uiOptSavedLocally": {
-  "message": "Settings stay on this device"
- },
- "uiOptTargetLang": {
-  "message": "Target language"
- },
- "uiOptTitle": {
-  "message": "Nexora Settings"
- },
- "uiOptVideo": {
-  "message": "Video"
- },
- "uiRefresh": {
-  "message": "Refresh"
- },
- "uiRunning": {
-  "message": "Running"
- },
- "uiSaved": {
-  "message": "Saved"
- },
- "uiSettings": {
-  "message": "Settings"
- },
- "uiStopped": {
-  "message": "Off"
- },
- "uiTabFeatures": {
-  "message": "Features"
- },
- "uiTabPage": {
-  "message": "This page"
- },
- "uiWorking": {
-  "message": "Working…"
- }
 }

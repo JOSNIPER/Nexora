@@ -28,7 +28,10 @@ function el(tag, cls, text) {
 let providersState = [];
 
 async function persistProviders() {
-  await setSettings({ translate: { providers: providersState } });
+  // 未保存的草稿（点「添加服务」新建、还没点保存）绝不写进存储：
+  // 任何一次持久化都先把草稿过滤掉并剥掉标记字段。
+  const clean = providersState.filter((p) => !p._draft).map((p) => { const { _draft, ...rest } = p; return rest; });
+  await setSettings({ translate: { providers: clean } });
 }
 
 async function testProvider(candidate, out) {
@@ -132,6 +135,7 @@ function renderProviders(openId) {
     save.addEventListener('click', async () => {
       try {
         Object.assign(prov, formValues(), { name: inputs.name.value.trim() || '未命名服务' });
+        delete prov._draft; // 保存过就不再是草稿
         await persistProviders();
         renderProviders(null); // 存好即折叠
         setStatus('存好了，已自动折叠。翻译时按列表顺序用，前面的失效自动换下一个');
@@ -139,7 +143,12 @@ function renderProviders(openId) {
     });
     const cancel = el('button', 'btn-ghost', '取消');
     cancel.type = 'button';
-    cancel.addEventListener('click', () => renderProviders(null));
+    cancel.addEventListener('click', () => {
+      // 取消一个从未保存的草稿：直接从列表里拿掉，不然会留下一条
+      // 「未命名服务 / 缺 Key」的幽灵条目。
+      if (prov._draft) providersState = providersState.filter((p) => p !== prov);
+      renderProviders(null);
+    });
     actions.append(testBtn, save, cancel, testOut);
     form.appendChild(actions);
     wrap.appendChild(form);
@@ -165,7 +174,7 @@ async function init() {
 }
 
 $('p-add').addEventListener('click', () => {
-  const prov = { id: `provider-${Date.now()}`, name: '', baseURL: '', model: '', apiKey: '' };
+  const prov = { id: `provider-${Date.now()}`, name: '', baseURL: '', model: '', apiKey: '', _draft: true };
   providersState.push(prov);
   renderProviders(prov.id);
 });
@@ -190,6 +199,10 @@ $('keys-save').addEventListener('click', async () => {
       toggle: $('key-toggle').value.toLowerCase() || 's',
       increase: $('key-inc').value.toLowerCase() || 'd',
     };
+    if (new Set([keys.decrease, keys.toggle, keys.increase]).size !== 3) {
+      setStatus('三个键位不能重复：减速、切换、加速要各用一个不同的键', true);
+      return;
+    }
     await setSettings({ videoSpeed: { keys } });
     setStatus('键位存好了，刷新网页后生效');
   } catch (err) { setStatus(String(err.message || err), true); }

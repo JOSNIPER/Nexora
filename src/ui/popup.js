@@ -132,8 +132,10 @@ async function renderTranslatePanel() {
     segWire('seg-engine', t.engine || 'google', async (v) => { await setSettings({ translate: { engine: v } }); setStatus(v === 'google' ? '翻译引擎切到 Google 免费，刷新网页生效' : '翻译引擎切到 AI 服务，刷新网页生效'); });
     segWire('seg-script', t.chineseScript || 'off', async (v) => { await setSettings({ translate: { chineseScript: v } }); setStatus('简繁设置改了，重新翻译后生效'); });
     segWire('seg-reply', t.replyLang || 'follow', async (v) => { await setSettings({ translate: { replyLang: v } }); setStatus('回复语言改了'); });
-    $('dir-to').onchange = async (e) => { await setSettings({ translate: { directions: { ...(t.directions || {}), toTarget: e.target.checked } } }); setStatus('方向开关改了，重新翻译后生效'); };
-    $('dir-from').onchange = async (e) => { await setSettings({ translate: { directions: { ...(t.directions || {}), fromTarget: e.target.checked } } }); setStatus('方向开关改了，重新翻译后生效'); };
+    // 只传变更的字段，mergeSettings 会深合并——展开渲染时捕获的旧 directions
+    // 会把另一个方向开关刚改的值覆盖还原（连续切换两开关时必现）。
+    $('dir-to').onchange = async (e) => { await setSettings({ translate: { directions: { toTarget: e.target.checked } } }); setStatus('方向开关改了，重新翻译后生效'); };
+    $('dir-from').onchange = async (e) => { await setSettings({ translate: { directions: { fromTarget: e.target.checked } } }); setStatus('方向开关改了，重新翻译后生效'); };
     $('chk-block').onchange = async (e) => { await setSettings({ translate: { blockAbusive: e.target.checked } }); setStatus(e.target.checked ? '屏蔽谩骂开了（仅 AI 引擎），重新翻译后生效' : '屏蔽谩骂关了'); };
     $('sel-target').onchange = async (e) => { await setSettings({ translate: { targetLang: e.target.value } }); renderTranslatePanel(); setStatus('目标语言改了，重新翻译后生效'); };
     renderProviderList(settings);
@@ -164,7 +166,7 @@ function renderProviderList(settings) {
   if (!providers.length) {
     const p = document.createElement('p');
     p.className = 'hint';
-    p.textContent = '还没配 AI 服务。不配也能用 Google 免费引擎翻译；总结全文需要配一个。';
+    p.textContent = '还没配 AI 服务。不配也能用 Google 免费引擎翻译；想用 AI 引擎翻译就配一个。';
     wrap.appendChild(p);
     return;
   }

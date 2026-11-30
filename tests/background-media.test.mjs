@@ -53,3 +53,20 @@ test('media list survives a service-worker restart (fresh module, same session s
   assert.equal(list2.data.resources.length, 0);
   delete globalThis.chrome;
 });
+
+test('clear {all:true} after an SW restart also wipes the persisted layer', async () => {
+  globalThis.chrome = makeChromeStub();
+  const bg1 = await import('../src/background.js?sw=clear1');
+  await bg1.routeMessage(
+    { type: 'nexora/media/report', payload: { resources: [{ url: 'https://cdn.x.com/a.mp4', name: 'a.mp4', kind: 'video', format: 'mp4' }] } },
+    { tab: { id: 7 } },
+  );
+  // SW 重启：新模块实例内存为空，clear all 必须连 session 持久层一起清，
+  // 否则下次 list 时旧资源会从持久层复活。
+  const bg2 = await import('../src/background.js?sw=clear2');
+  await bg2.routeMessage({ type: 'nexora/media/clear', payload: { all: true } }, {});
+  const bg3 = await import('../src/background.js?sw=clear3');
+  const list = await bg3.routeMessage({ type: 'nexora/media/list', tabId: 7 }, {});
+  assert.equal(list.data.resources.length, 0);
+  delete globalThis.chrome;
+});

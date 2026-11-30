@@ -428,11 +428,11 @@ export function extractUnit(el) {
 
 // ---------- 渲染 ----------
 
-function fillWithTokens(container, translated, links) {
+export function fillWithTokens(container, translated, links) {
   container.textContent = '';
   const used = new Set();
   for (const part of String(translated).split(/(\[\[L\d+\]\])/)) {
-    const m = part.match(/^\[\[L(\d+)\]$/);
+    const m = part.match(/^\[\[L(\d+)\]\]$/);
     if (m) {
       const i = Number(m[1]);
       if (links[i] && !used.has(i)) { used.add(i); container.appendChild(links[i].cloneNode(true)); }
@@ -733,7 +733,11 @@ async function translatePageInner(settings, doc = (typeof document !== 'undefine
       }
       return;
     }
-    work.push({ ...u, text, links: unitLinks, langName: tgt.name, targetCode: tgt.code, key: `${tgt.name}\u0001${skeletonKey(text)}` });
+    // 缓存键必须包含所有会影响译文的设置：引擎、简繁、谩骂屏蔽——漏了任何
+    // 一个，用户切换设置后重译都会命中旧缓存，新设置看起来不生效。
+    const scriptMode = cfg.chineseScript || 'off';
+    const blockBit = Boolean(cfg.blockAbusive) && engine === 'ai' ? '1' : '0';
+    work.push({ ...u, text, links: unitLinks, langName: tgt.name, targetCode: tgt.code, key: `${engine}\u0001${tgt.name}\u0001${scriptMode}\u0001${blockBit}\u0001${skeletonKey(text)}` });
   };
   for (const rawUnit of rawUnits) {
     consider(rawUnit, true);
@@ -930,6 +934,17 @@ export async function startAutoTranslate(settings, doc = (typeof document !== 'u
     observeAllRoots(doc);
     scheduleAutoPass(settings, doc); // 展开的渲染可能晚于首遍，补一遍兜底
   } catch (e) { console.warn('[Nexora] auto translate observer failed', e); }
+  // 长静态页（维基/文档/长博客）滚动不产生 DOM 变化，MutationObserver 永远
+  // 不触发，超过单遍上限的段落就翻不到。滚动时也排一遍增量（scheduleAutoPass
+  // 自带 800ms 防抖，滚动再密也不会狂翻）。
+  try {
+    const view = doc.defaultView;
+    if (view && view.addEventListener) {
+      autoState.scrollView = view;
+      autoState.onScroll = () => scheduleAutoPass(settings, doc);
+      view.addEventListener('scroll', autoState.onScroll, { capture: true, passive: true });
+    }
+  } catch (e) { console.warn('[Nexora] auto translate scroll listener failed', e); }
   return first;
 }
 
@@ -941,6 +956,10 @@ export function stopAutoTranslate(doc = (typeof document !== 'undefined' ? docum
   autoState.running = false;
   autoState.runningSince = 0;
   if (autoState.observer) { try { autoState.observer.disconnect(); } catch { /* ignore */ } autoState.observer = null; }
+  if (autoState.scrollView && autoState.onScroll) {
+    try { autoState.scrollView.removeEventListener('scroll', autoState.onScroll, { capture: true }); } catch { /* ignore */ }
+    autoState.scrollView = null; autoState.onScroll = null;
+  }
   observedRoots = new WeakSet();
   if (autoState.timer) { clearTimeout(autoState.timer); autoState.timer = null; }
   return restorePage(doc);

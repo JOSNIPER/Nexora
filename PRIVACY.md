@@ -24,7 +24,7 @@ Media sniffing observes media requests made by pages you visit so it can list do
 ## Permissions
 
 - `storage`: saving your settings locally.
-- `activeTab` / `scripting`: running page actions (translate, hide element, snapshot) on the tab you are using.
+- `activeTab`: running page actions (translate, hide element, snapshot) on the tab you are using.
 - `contextMenus`: the right-click "translate this input" entry.
 - `webRequest`: detecting media resources on pages you visit.
 - `downloads`: saving media files and video snapshots you asked for.

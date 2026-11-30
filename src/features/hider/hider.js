@@ -2,7 +2,20 @@
 // 选择器生成是纯逻辑（describeElement 喂给 generateSelector），导出供测试。
 
 export function cssEscape(value) {
-  return String(value).replace(/([^a-zA-Z0-9_-])/g, '\\$1');
+  const s = String(value);
+  if (typeof CSS !== 'undefined' && CSS && typeof CSS.escape === 'function') return CSS.escape(s);
+  // 兜底（测试环境等无 CSS.escape 时）：逐字转义。CSS 标识符不能以数字
+  // 开头，首字符是数字要写成 \3<数字> 形式（如 2xl -> \32 xl），否则
+  // 生成的 #123-ad / .2xl\:hidden 在 querySelectorAll 里直接 SyntaxError。
+  let out = '';
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (i === 0 && ch >= '0' && ch <= '9') out += '\\3' + ch + ' ';
+    else if (i === 0 && ch === '-' && s.length === 1) out += '\\-';
+    else if (/[a-zA-Z0-9_-]/.test(ch)) out += ch;
+    else out += '\\' + ch;
+  }
+  return out;
 }
 
 export function describeElement(el) {
@@ -49,6 +62,8 @@ export function isSafeSelector(sel) {
   const s = sel.trim();
   if (!s || s === '*') return false;
   if (/^[a-zA-Z][a-zA-Z0-9-]*$/.test(s)) return false; // 裸标签名
+  if (s.includes(',')) return false; // 选择器组：一组里混个裸标签就能藏空整站
+  if (s.includes('*')) return false; // 通配：html * 这类同样能藏空整站
   return true;
 }
 
@@ -175,19 +190,29 @@ export function startPickMode(onPick) {
     overlay.style.width = `${Math.max(0, r.width)}px`;
     overlay.style.height = `${Math.max(0, r.height)}px`;
   };
-  const unpreview = () => {
-    if (!previewing || !selector) return;
-    previewing = false;
+  // 预览用独立属性标记，取消预览只还原预览藏的——以前共用 data-nexora-hidden，
+  // 取消预览会把已保存规则藏起来的元素一并放出来。
+  const previewApply = () => {
+    if (!selector) return;
     try {
       document.querySelectorAll(selector).forEach((el) => {
-        if (el.hasAttribute('data-nexora-hidden')) {
-          el.removeAttribute('data-nexora-hidden');
-          el.style.removeProperty('display');
-        }
+        if (el.hasAttribute('data-nexora-hidden')) return; // 规则已隐藏的别碰
+        el.setAttribute('data-nexora-preview-hidden', '');
+        el.style.setProperty('display', 'none', 'important');
       });
     } catch { /* ignore */ }
   };
-  const preview = () => { unpreview(); if (selector) { applyRules([selector]); previewing = true; } };
+  const unpreview = () => {
+    if (!previewing) return;
+    previewing = false;
+    try {
+      document.querySelectorAll('[data-nexora-preview-hidden]').forEach((el) => {
+        el.removeAttribute('data-nexora-preview-hidden');
+        el.style.removeProperty('display');
+      });
+    } catch { /* ignore */ }
+  };
+  const preview = () => { unpreview(); if (selector) { previewApply(); previewing = true; } };
   const closePanel = () => { if (panel) { panel.remove(); panel = null; } };
 
   const refreshPanel = () => {

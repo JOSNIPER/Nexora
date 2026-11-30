@@ -14,10 +14,11 @@ Chromium Manifest V3 浏览器扩展：网页翻译、媒体嗅探下载、视�
 
 ## 开发与加载
 
-要求：Chrome 或 Edge（支持 Manifest V3）；Node.js 仅用于运行测试，无运行时依赖。
+要求：Chrome 或 Edge（支持 Manifest V3）；Node.js 仅用于运行测试，扩展本身零依赖、无构建。
 
 ```bash
-node --test tests/*.test.mjs
+npm install   # 只装测试用的 jsdom（devDependency），扩展运行不需要
+npm test
 ```
 
 本地加载：

@@ -293,7 +293,13 @@ async function mcCommand(cmd, value) {
   try {
     const st = await sendAction('media-control', { i: mcIndex, cmd, value });
     if (st) { mcVideos[mcIndex] = st; renderMcState(); }
-  } catch (e) { setStatus(String(e.message || e), true); }
+    // 倍速与全局倍速是同一件事：写回设置，其他标签/框架跟着同步，
+    // 也免得页面 DOM 一变就被全局倍率的 MutationObserver 改回去。
+    if (cmd === 'rate' && st) {
+      try { await chrome.runtime.sendMessage({ type: 'nexora/settings/set', payload: { videoSpeed: { currentRate: st.rate } } }); } catch { /* 同步尽力而为 */ }
+    }
+    return true;
+  } catch (e) { setStatus(String(e.message || e), true); return false; }
 }
 
 // ---------- 接线 ----------
@@ -337,13 +343,13 @@ $('media-download-sel').addEventListener('click', () => downloadSelected().catch
 
 $('mc-select').addEventListener('change', (e) => { mcIndex = Number(e.target.value) || 0; renderMcState(); });
 $('mc-toggle').addEventListener('click', () => mcCommand('toggle'));
-$('mc-rate-down').addEventListener('click', () => { const v = mcVideos[mcIndex]; if (v) mcCommand('rate', Math.max(0.1, (v.rate || 1) - 0.25)); });
-$('mc-rate-up').addEventListener('click', () => { const v = mcVideos[mcIndex]; if (v) mcCommand('rate', Math.min(4, (v.rate || 1) + 0.25)); });
+$('mc-rate-down').addEventListener('click', () => { const v = mcVideos[mcIndex]; if (v) mcCommand('rate', Math.max(0.1, Math.round(((v.rate || 1) - 0.1) * 10) / 10)); });
+$('mc-rate-up').addEventListener('click', () => { const v = mcVideos[mcIndex]; if (v) mcCommand('rate', Math.min(4, Math.round(((v.rate || 1) + 0.1) * 10) / 10)); });
 $('mc-mute').addEventListener('click', () => mcCommand('mute'));
 $('mc-loop').addEventListener('click', () => mcCommand('loop'));
 $('mc-pip').addEventListener('click', () => mcCommand('pip'));
 $('mc-fs').addEventListener('click', () => mcCommand('fullscreen'));
-$('mc-snap').addEventListener('click', async () => { await mcCommand('snap'); setStatus('已截图（看浏览器下载）'); });
+$('mc-snap').addEventListener('click', async () => { const ok = await mcCommand('snap'); if (ok) setStatus('已截图（看浏览器下载）'); });
 $('mc-seek').addEventListener('change', (e) => mcCommand('seek', Number(e.target.value)));
 $('mc-volume').addEventListener('input', (e) => mcCommand('volume', Number(e.target.value) / 100));
 

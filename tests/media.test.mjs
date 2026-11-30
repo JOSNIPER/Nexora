@@ -98,6 +98,10 @@ test('hls: merge follows master, fetches in order, reports progress', async () =
   assert.deepEqual(progress, ['1/2', '2/2']);
   assert.equal(out.blob.type, 'video/mp4');
   assert.equal(out.segments, 2);
+  // v0.1.35 回归：flush 在循环里逐片调会让 blob 在首片就定格（内容截断），
+  // 且每片都压一份 initSegment。合并结果必须是 init 一份 + 全部片段。
+  const bytes = [...new Uint8Array(await out.blob.arrayBuffer())];
+  assert.deepEqual(bytes, [9, 0x47, 1, 2, 0x47, 3, 4], 'blob = one init segment + all segments in order');
 });
 
 test('hls: encrypted playlist is rejected, fMP4 passes through with its init segment', async () => {

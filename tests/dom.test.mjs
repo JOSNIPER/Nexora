@@ -11,8 +11,9 @@ globalThis.document = dom.window.document;
 globalThis.getComputedStyle = dom.window.getComputedStyle;
 globalThis.NodeFilter = dom.window.NodeFilter;
 
-const { collectUnits, collectUnitsIn, extractUnit, renderInlineUnit, renderBlockUnit, restorePage, isVisuallyHidden, allRoots, translatePage } =
+const { collectUnits, collectUnitsIn, extractUnit, renderInlineUnit, renderBlockUnit, restorePage, isVisuallyHidden, allRoots, translatePage, fillWithTokens } =
   await import('../src/features/translate/translate.js');
+const { collectMedia } = await import('../src/features/media/sniffer.js');
 
 function fixture(html) {
   document.body.innerHTML = html;
@@ -457,4 +458,22 @@ test('dom: BBC most-read list (li > button > spans) decomposes to the headline l
   const hit = subs.find((u) => extractUnit(u.el).text.includes("People's Party leader"));
   assert.ok(hit, 'headline leaf inside button in li collected on decompose');
   assert.equal(hit.tier, 'inline', 'interactive content stays inline tier');
+});
+
+test('fillWithTokens keeps inline links and code at their translated positions', () => {
+  const doc = fixture('<p id="c">x</p>');
+  const container = doc.getElementById('c');
+  const a = document.createElement('a'); a.href = 'https://example.com/a'; a.textContent = '链接甲';
+  const code = document.createElement('code'); code.textContent = 'codeB';
+  // v0.1.35 回归：令牌匹配正则曾少一个 ]，链接永远匹配不上、被擦除原位堆到段尾。
+  fillWithTokens(container, '点击 [[L0]] 查看 [[L1]] 详情', [a, code]);
+  const kinds = [...container.childNodes].map((n) => (n.nodeType === 3 ? 'text:' + n.textContent : n.tagName.toLowerCase()));
+  assert.deepEqual(kinds, ['text:点击 ', 'a', 'text: 查看 ', 'code', 'text: 详情']);
+});
+
+test('collectMedia finds <source> children of a not-yet-loaded video', () => {
+  const doc = fixture('<video preload="none"><source src="https://cdn.example.com/movie.mp4"></video>');
+  const found = collectMedia(doc);
+  // v0.1.35 回归：currentSrc 为空时曾提前 return，source 子标签被漏扫。
+  assert.ok(found.some((r) => r.url === 'https://cdn.example.com/movie.mp4'), 'source-only video is collected');
 });
