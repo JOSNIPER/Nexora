@@ -140,22 +140,14 @@ function renderProviders(openId) {
 
 // ---- 其余设置 ----
 
-let currentMode = 'bilingual';
-function renderModeSeg() {
-  document.querySelectorAll('#mode-seg button').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.mode === currentMode);
-  });
-}
-
 async function init() {
   try {
     const s = await getSettings();
     providersState = (s.translate.providers || []).map((x) => ({ ...x }));
     renderProviders(null);
     $('target-lang').value = s.translate.targetLang || 'zh-CN';
+    $('toggle-mod').value = String(s.translate.toggleModifier || 'alt').toLowerCase();
     $('toggle-key').value = String(s.translate.toggleKey || 'f').toUpperCase();
-    currentMode = s.translate.mode || 'bilingual';
-    renderModeSeg();
     $('key-dec').value = String(s.videoSpeed.keys.decrease || '').toUpperCase();
     $('key-toggle').value = String(s.videoSpeed.keys.toggle || '').toUpperCase();
     $('key-inc').value = String(s.videoSpeed.keys.increase || '').toUpperCase();
@@ -175,17 +167,13 @@ $('toggle-key').addEventListener('change', async (e) => {
   try { await setSettings({ translate: { toggleKey: v || 'f' } }); setStatus('快捷键存好了，刷新网页后生效'); }
   catch (err) { setStatus(String(err.message || err), true); }
 });
+$('toggle-mod').addEventListener('change', async (e) => {
+  try { await setSettings({ translate: { toggleModifier: e.target.value } }); setStatus('快捷键存好了，刷新网页后生效'); }
+  catch (err) { setStatus(String(err.message || err), true); }
+});
 $('target-lang').addEventListener('change', async (e) => {
   try { await setSettings({ translate: { targetLang: e.target.value } }); setStatus('存好了'); }
   catch (err) { setStatus(String(err.message || err), true); }
-});
-document.querySelectorAll('#mode-seg button').forEach((btn) => {
-  btn.addEventListener('click', async () => {
-    currentMode = btn.dataset.mode;
-    renderModeSeg();
-    try { await setSettings({ translate: { mode: currentMode } }); setStatus('存好了'); }
-    catch (err) { setStatus(String(err.message || err), true); }
-  });
 });
 $('keys-save').addEventListener('click', async () => {
   try {

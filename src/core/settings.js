@@ -4,7 +4,6 @@
 export const DEFAULT_SETTINGS = {
   translate: {
     targetLang: 'zh-CN',
-    mode: 'bilingual', // 'bilingual' 对照 | 'replace' 覆盖
     engine: 'google', // 'google' 免费无 Key（默认）| 'ai' 下面的供应商链
     directions: { toTarget: true, fromTarget: false }, // 外文→目标 / 目标→外文
     chineseScript: 'off', // 'off' | 'simp' | 'trad'，本地转换不调模型
@@ -12,7 +11,8 @@ export const DEFAULT_SETTINGS = {
     replyLang: 'follow', // 输入框右键翻译：'follow' | 'en' | 'target'
     autoSites: [], // 本站自动翻译的域名
     skipSites: [], // 不翻译名单
-    toggleKey: 'f', // Alt + 此键开关本站翻译
+    toggleModifier: 'alt', // 开关本站翻译的修饰键：'alt' | 'ctrl' | 'shift'
+    toggleKey: 'f', // 修饰键 + 此键开关本站翻译
     providers: [], // [{ id, name, baseURL, apiKey, model }]，顺序即优先级
   },
   videoSpeed: {
@@ -41,6 +41,8 @@ export function mergeSettings(base, patch) {
 export function migrateSettings(settings) {
   // v0.1.19 起没有功能开关：旧版本存下的 features 整块丢弃。
   if (settings && typeof settings === 'object') delete settings.features;
+  // v0.1.27 起只有覆盖式翻译：旧的显示方式设置一并丢弃。
+  if (settings && settings.translate && typeof settings.translate === 'object') delete settings.translate.mode;
   return settings;
 }
 

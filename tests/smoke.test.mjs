@@ -129,7 +129,7 @@ test('translate: dropped final punctuation is restored (user-reported)', () => {
 test('manifest: floating window with Alt+N toggle, no side panel, version 0.1.25', async () => {
   const { readFile } = await import('node:fs/promises');
   const m = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
-  assert.equal(m.version, '0.1.26');
+  assert.equal(m.version, '0.1.27');
   assert.equal(m.side_panel, undefined);
   assert.ok(!m.permissions.includes('sidePanel'));
   assert.equal(m.action.default_popup, undefined);
@@ -147,6 +147,17 @@ test('translate: per-unit direction decisions (flip-style switches)', () => {
   assert.equal(unitTargetFor('Hello world this is a post', '', { ...cfg, directions: { toTarget: false, fromTarget: false } }), null);
   // Japanese is foreign content for a Chinese target (script detection separates it).
   assert.deepEqual(unitTargetFor('これはテストです', '', cfg), { code: 'zh-CN', name: 'Simplified Chinese' });
+  // Regression (Reddit, user report): the page's interface language leaks in
+  // via <html lang="zh-CN"> and must NOT reclassify English posts as Chinese.
+  assert.equal(detectUnitLang('Hello world this is a post', 'zh-CN'), 'en');
+  assert.deepEqual(unitTargetFor('Hello world this is a post', 'zh-CN', cfg), { code: 'zh-CN', name: 'Simplified Chinese' });
+  // The mirror image: Chinese text on an English-lang page is still Chinese.
+  assert.equal(detectUnitLang('这是一条中文帖子', 'en'), 'zh');
+  assert.equal(unitTargetFor('这是一条中文帖子', 'en', cfg), null);
+  // Kanji-only Japanese still defers to the lang attribute.
+  assert.equal(detectUnitLang('東京の天気は晴れです', 'ja'), 'ja');
+  assert.equal(detectUnitLang('政府発表', 'ja'), 'ja');
+  assert.equal(detectUnitLang('政府发布', 'zh-CN'), 'zh');
 });
 
 test('translate: abuse verdicts parse from BLOCK headers', () => {
@@ -200,14 +211,17 @@ test('settings: defaults and deep merge', () => {
   assert.equal(DEFAULT_SETTINGS.videoSpeed.keys.increase, 'd');
   // 没有功能开关：一切常开；旧版本存下的 features 整块在迁移时丢弃。
   assert.equal('features' in DEFAULT_SETTINGS, false);
-  const migrated = migrateSettings({ features: { ai: false }, translate: { targetLang: 'en' } });
+  const migrated = migrateSettings({ features: { ai: false }, translate: { targetLang: 'en', mode: 'bilingual' } });
   assert.equal('features' in migrated, false);
   assert.equal(migrated.translate.targetLang, 'en');
+  // v0.1.27 起只有覆盖式翻译：旧的 mode 设置在迁移时丢弃、默认值里也没有。
+  assert.equal('mode' in migrated.translate, false);
+  assert.equal('mode' in DEFAULT_SETTINGS.translate, false);
   const merged = mergeSettings(structuredClone(DEFAULT_SETTINGS), { translate: { targetLang: 'en' } });
   assert.equal(merged.translate.targetLang, 'en');
-  assert.equal(merged.translate.mode, 'bilingual');
   assert.deepEqual(DEFAULT_SETTINGS.translate.autoSites, []);
   assert.equal(DEFAULT_SETTINGS.translate.toggleKey, 'f');
+  assert.equal(DEFAULT_SETTINGS.translate.toggleModifier, 'alt');
   const withSite = mergeSettings(structuredClone(DEFAULT_SETTINGS), { translate: { autoSites: ['x.com'] } });
   assert.deepEqual(withSite.translate.autoSites, ['x.com']);
 });

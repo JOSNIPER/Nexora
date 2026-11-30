@@ -1,7 +1,6 @@
-// Site-shape stress: many website DOM patterns x both display modes.
-// 对照 (bilingual): original stays visible, exactly one translation right
-// after it. 覆盖 (replace): original hidden, translation in place. Both:
-// no token leaks, no nesting, restore leaves no residue.
+// Site-shape stress: many website DOM patterns, replace rendering only.
+// Original hidden, translation in place, exactly one per unit: no token
+// leaks, no nesting, restore leaves no residue.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
@@ -19,51 +18,40 @@ function fakeTranslate(text) {
   return '译文内容，完整一句。' + tokens.join('');
 }
 
-function fullPass(doc, mode) {
+function fullPass(doc) {
   const units = collectUnits(doc);
   let blocks = 0; let inlines = 0;
   for (const u of units) {
     const { text, links } = extractUnit(u.el);
     if (!text || text.trim().length < 2) continue;
     if (u.tier === 'inline') { renderInlineUnit({ ...u, links }, fakeTranslate(text)); inlines += 1; }
-    else { renderBlockUnit({ ...u, links }, fakeTranslate(text), mode); blocks += 1; }
+    else { renderBlockUnit({ ...u, links }, fakeTranslate(text)); blocks += 1; }
   }
   return { units, blocks, inlines };
 }
 
-function checkShape(name, html, mode) {
+function checkShape(name, html) {
   restorePage(document);
   document.body.innerHTML = html;
   const before = document.body.innerHTML;
-  const { units, blocks } = fullPass(document, mode);
-  assert.ok(blocks >= 2, `${name}/${mode}: expected several block units, got ${blocks}`);
+  const { units, blocks } = fullPass(document);
+  assert.ok(blocks >= 2, `${name}: expected several block units, got ${blocks}`);
   for (const a of units) for (const b of units) {
-    if (a !== b && a.el !== b.el) assert.ok(!a.el.contains(b.el), `${name}/${mode}: units nest`);
+    if (a !== b && a.el !== b.el) assert.ok(!a.el.contains(b.el), `${name}: units nest`);
   }
   for (const root of allRoots(document)) {
     root.querySelectorAll('[data-nexora-tr]').forEach((el) => {
-      assert.ok(!el.textContent.includes('[[L'), `${name}/${mode}: token leak`);
-      assert.ok(el.textContent.includes('译文内容'), `${name}/${mode}: translation body missing`);
+      assert.ok(!el.textContent.includes('[[L'), `${name}: token leak`);
+      assert.ok(el.textContent.includes('译文内容'), `${name}: translation body missing`);
     });
   }
-  if (mode === 'bilingual') {
-    document.querySelectorAll('[data-nexora-orig]').forEach((el) =>
-      assert.fail(`${name}/bilingual: original must not be hidden`));
-    // Placement: every bilingual translation lives INSIDE its original
-    // element (never a sibling clone, never nested in another translation).
-    document.querySelectorAll('[data-nexora-tr]').forEach((el) => {
-      assert.ok(el.parentElement && !el.parentElement.hasAttribute('data-nexora-tr'),
-        `${name}/bilingual: translation must sit inside the original, unnested`);
-    });
-  } else {
-    const hidden = document.querySelectorAll('[data-nexora-orig]');
-    assert.equal(hidden.length, blocks, `${name}/replace: every block original hidden`);
-    hidden.forEach((el) => assert.equal(el.style.display, 'none', `${name}/replace: original display`));
-  }
+  const hidden = document.querySelectorAll('[data-nexora-orig]');
+  assert.equal(hidden.length, blocks, `${name}: every block original hidden`);
+  hidden.forEach((el) => assert.equal(el.style.display, 'none', `${name}: original display`));
   restorePage(document);
-  assert.equal(document.body.innerHTML, before, `${name}/${mode}: restore must be exact`);
+  assert.equal(document.body.innerHTML, before, `${name}: restore must be exact`);
   assert.equal(document.querySelectorAll('[data-nexora-tr], [data-nexora-orig], [data-nexora-repl]').length, 0,
-    `${name}/${mode}: restore residue`);
+    `${name}: restore residue`);
 }
 
 const SITES = {
@@ -115,33 +103,28 @@ const SITES = {
 };
 
 for (const [name, html] of Object.entries(SITES)) {
-  test(`sites: ${name} — bilingual`, () => checkShape(name, html, 'bilingual'));
-  test(`sites: ${name} — replace`, () => checkShape(name, html, 'replace'));
+  test(`sites: ${name} — replace`, () => checkShape(name, html));
 }
 
-test('sites: mode switch sequence leaves zero residue', () => {
+test('sites: translate-restore-translate sequence leaves zero residue', () => {
   restorePage(document);
   document.body.innerHTML = SITES.news;
   const before = document.body.innerHTML;
-  fullPass(document, 'bilingual');
-  restorePage(document);
-  fullPass(document, 'replace');
+  fullPass(document);
   restorePage(document);
   assert.equal(document.body.innerHTML, before);
-  fullPass(document, 'bilingual');
+  fullPass(document);
   assert.ok(document.querySelectorAll('[data-nexora-tr]').length >= 2);
   restorePage(document);
   assert.equal(document.body.innerHTML, before);
 });
 
-test('sites: inline buttons are replaced, never glued, in both modes', () => {
-  for (const mode of ['bilingual', 'replace']) {
-    restorePage(document);
-    document.body.innerHTML = '<div style="display:flex"><div><span>Some channel name here</span></div><div role="button"><span>Subscribe</span></div></div><p>A paragraph with enough English text to translate in this mode.</p>';
-    fullPass(document, mode);
-    const btnText = [...document.querySelectorAll('span')].map((s) => s.textContent).join('|');
-    assert.ok(!(btnText.includes('Subscribe') && btnText.includes('译文内容，完整一句。') && btnText.includes('Subscribe译')),
-      `${mode}: glued inline text`);
-    restorePage(document);
-  }
+test('sites: inline buttons are replaced, never glued', () => {
+  restorePage(document);
+  document.body.innerHTML = '<div style="display:flex"><div><span>Some channel name here</span></div><div role="button"><span>Subscribe</span></div></div><p>A paragraph with enough English text to translate here.</p>';
+  fullPass(document);
+  const btnText = [...document.querySelectorAll('span')].map((s) => s.textContent).join('|');
+  assert.ok(!(btnText.includes('Subscribe') && btnText.includes('译文内容，完整一句。') && btnText.includes('Subscribe译')),
+    'glued inline text');
+  restorePage(document);
 });

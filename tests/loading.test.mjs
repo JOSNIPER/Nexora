@@ -15,7 +15,7 @@ const T = await import('../src/features/translate/translate.js');
 const { translatePage, restorePage, showLoading, hideLoading } = T;
 
 const GTX = [[['译文内容，完整一句。', 'source text']], null, 'en'];
-const settings = { translate: { engine: 'google', mode: 'bilingual', targetLang: 'zh-CN' } };
+const settings = { translate: { engine: 'google', targetLang: 'zh-CN' } };
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 function fixture(html) {
@@ -90,10 +90,10 @@ test('loading: failed requests leave no spinner behind', async () => {
   assert.equal(doc.querySelectorAll('[data-nexora-loading]').length, 0, 'spinner cleaned up on failure');
 });
 
-test('loading: replace mode clone carries the badge at its end', async () => {
+test('loading: rendered clone carries the badge at its end', async () => {
   const doc = fixture('<p id="x">Replace mode paragraph for badge check.</p>');
   globalThis.fetch = async () => ({ ok: true, json: async () => GTX });
-  await translatePage({ translate: { engine: 'google', mode: 'replace', targetLang: 'zh-CN' } }, doc);
+  await translatePage({ translate: { engine: 'google', targetLang: 'zh-CN' } }, doc);
   const clone = doc.querySelector('[data-nexora-tr]');
   assert.ok(clone, 'replace clone rendered');
   const badge = clone.querySelector(':scope > .nexora-badge');
@@ -117,4 +117,16 @@ test('loading: spinner works inside a shadow root without any injected styleshee
   assert.equal(root.querySelectorAll('style').length, 0, 'no style element added to the shadow root');
   hideLoading(unit);
   assert.equal(root.querySelectorAll('[data-nexora-loading]').length, 0);
+});
+
+test('loading: English text under a zh-CN lang ancestor still translates (Reddit case)', async () => {
+  // The user's Reddit UI is Chinese, so <html lang="zh-CN"> wraps English
+  // posts. The inherited lang attribute once classified every unit as
+  // "already Chinese" and the whole page silently translated zero units.
+  const doc = fixture('<div lang="zh-CN"><p>Been a customer for over twenty years, getting screwed by the high fees.</p><p>Maybe in the New Year I should finally switch to another bank.</p></div>');
+  globalThis.fetch = async () => ({ ok: true, json: async () => GTX });
+  const r = await translatePage(settings, doc);
+  assert.equal(r.translated, 2);
+  assert.equal(doc.querySelectorAll('[data-nexora-tr]').length, 2);
+  restorePage(doc);
 });

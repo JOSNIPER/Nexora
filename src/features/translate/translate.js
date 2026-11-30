@@ -2,8 +2,8 @@
 //  - 以块级单元（段落/帖子/标题/列表项/叶子块）为翻译单位，不碰散落的行内文本节点；
 //  - 链接/@提及/#话题以 [[L<n>]] 令牌往返，渲染时还原为真实克隆链接；
 //  - 单元逐个做语言判定，@@ 协议批量请求，按文本骨架缓存；
-//  - 渲染克隆原元素：覆盖模式克隆接管并隐藏原文，对照模式克隆紧贴原文下方；
-//    页面自身布局从不被从内部修改。
+//  - 渲染克隆原元素：译文克隆接管原文的位置、原文隐藏（覆盖式，唯一的
+//    显示方式）；页面自身布局从不被从内部修改。
 // 链接/按钮/导航里的短串是唯一例外（行内单元）：原地替换文本，绝不追加。
 
 import { usableProviders, translateBatchWithFailover, languageName } from './providers.js';
@@ -30,6 +30,7 @@ const pageState = { active: false, blocked: 0 };
 const cache = new Map(); // 骨架键 -> 译文
 const pieceCache = new Map(); // Google 引擎：同页重复的文本片段
 let processedEls = new WeakSet();
+let processedText = new WeakMap(); // el -> 已译原文的骨架键（内容变化检测）
 
 // ---------- 语言判定（纯函数） ----------
 
@@ -46,19 +47,28 @@ export function scriptStats(text) {
 
 const LANG_FAMILY = { 'zh-CN': 'zh', zh: 'zh', en: 'en', ja: 'ja', ko: 'ko' };
 
-/** 单元的语言族：'zh' | 'ja' | 'ko' | 'en' | ''（太短/未知）。 */
+/** 单元的语言族：'zh' | 'ja' | 'ko' | 'en' | ''（太短/未知）。
+ * 文本自身的字形证据优先：lang 属性（含从 <html> 继承的界面语言）只在
+ * 证据不足时当裁判。旧实现让属性直接定性——Reddit 界面语言是中文时
+ * <html lang="zh-CN">，英文帖子全被判成「已是中文」而跳过，整站翻不了。 */
 export function detectUnitLang(text, langAttr = '') {
+  const s = scriptStats(text);
+  if (s.kana >= 2 && s.kana >= s.han * 0.15) return 'ja';
+  if (s.hangul >= 2 && s.han < 2) return 'ko';
   const lang = String(langAttr || '').toLowerCase();
+  if (s.han >= 2 && s.han >= s.words) {
+    // 汉字主导：纯汉字串在中文与日文间无法靠字形区分，听 lang 属性的。
+    return lang.startsWith('ja') ? 'ja' : 'zh';
+  }
+  // 拉丁词主导且汉字不成规模：就是西文，属性无权翻案。
+  if (s.words >= 2 && s.words > s.han * 2) return 'en';
+  // 证据不足（极短或混合）：lang 属性当裁判。
   if (lang.startsWith('zh')) return 'zh';
   if (lang.startsWith('ja')) return 'ja';
   if (lang.startsWith('ko')) return 'ko';
   if (lang.startsWith('en')) return 'en';
-  const s = scriptStats(text);
-  if (s.kana >= 2 && s.kana >= s.han * 0.15) return 'ja';
-  if (s.hangul >= 2 && s.han < 2) return 'ko';
-  if (s.han >= 2 && s.han >= s.words) return 'zh';
-  if (s.words >= 2) return 'en';
   if (s.han >= 2) return 'zh';
+  if (s.words >= 2) return 'en';
   return '';
 }
 
@@ -195,7 +205,9 @@ export function isVisuallyHidden(el) {
 function isExcluded(el) {
   if (!el || !el.tagName) return true;
   if (SKIP_TAGS.has(el.tagName)) return true;
-  if (isVisuallyHidden(el)) return true;
+  // 被我们自己隐藏的原文（覆盖克隆/谩骂隐藏）不算不可见：增量遍要能
+  // 重新收集它、比对内容指纹，内容变了（帖子展开）才重翻。
+  if (isVisuallyHidden(el) && !el.hasAttribute('data-nexora-orig') && !el.hasAttribute('data-nexora-blocked-orig')) return true;
   if (el.closest('[data-nexora-tr], [data-nexora-inline], [data-nexora-repl], [data-nexora-loading], [contenteditable="true"], script, style, noscript')) return true;
   // 无障碍专用子树镜像可见文本，翻译它们只会重复内容。
   if (el.closest('[aria-hidden="true"], [hidden]')) return true;
@@ -260,9 +272,8 @@ export function collectUnits(doc = document) {
     if (![...el.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim())) return;
     // 交互容器（X 到处用 div[role=button]）走行内层：替换文本，绝不克隆到下方。
     if (el.closest('a, button, [role="button"], [role="link"]')) { push(el, 'inline'); return; }
-    // 短小的行内盒（徽章、标签、计数丸）：译文包进内部会把丸撑大、看着
-    // 像粘连；按行内层就地替换，和按钮标签一致。长文本不走这条，
-    // 对照模式仍保留原文。
+    // 短小的行内盒（徽章、标签、计数丸）：克隆顶替会把丸撑大、看着
+    // 像粘连；按行内层就地替换，和按钮标签一致。长文本不走这条。
     if (text.length <= 40) {
       try {
         const d = getComputedStyle(el).display;
@@ -391,52 +402,28 @@ function scrubTokens(root) {
   } catch { /* isolated */ }
 }
 
-export function renderBlockUnit(unit, translated, mode) {
+export function renderBlockUnit(unit, translated) {
   const el = unit.el;
   processedEls.add(el);
-  if (mode === 'replace') {
-    // 覆盖：克隆顶替原文的位置、原文隐藏，布局里始终只有一个元素，
-    // 同级克隆在这里是安全的。
-    const out = document.createElement(el.tagName);
-    out.setAttribute('data-nexora-tr', '');
-    out.className = el.className || '';
-    // 被 slot 分发的元素（如 Reddit 正文容器）：克隆不带 slot 就不会被
-    // 投影显示，译文等于没出现——这是「翻了但看不见」的一类根源。
-    const slotName = el.getAttribute && el.getAttribute('slot');
-    if (slotName) out.setAttribute('slot', slotName);
-    out.setAttribute('dir', 'auto');
-    try {
-      out.style.color = readableColor(getComputedStyle(textBearingEl(el)).color, effectiveBackground(el));
-    } catch { /* inherit */ }
-    fillWithTokens(out, translated, unit.links);
-    scrubTokens(out);
-    out.appendChild(makeBadge());
-    el.after(out);
-    el.setAttribute('data-nexora-orig', '');
-    hideEl(el);
-    return out;
-  }
-  // 对照：译文包进原文元素内部（块级子元素）。同级克隆会成为 flex/grid
-  // 里的新成员：面包屑、导航、表格行会被整行克隆挤爆（GitHub 页头实测）。
-  // 包在内部只让原文元素自己长高，页面布局结构不变，也不复制原文的
-  // 边框/背景等外观。
-  const out = document.createElement('span');
+  if (typeof unit.text === 'string') processedText.set(el, skeletonKey(unit.text));
+  // 覆盖：克隆顶替原文的位置、原文隐藏，布局里始终只有一个元素。
+  const out = document.createElement(el.tagName);
   out.setAttribute('data-nexora-tr', '');
+  out.className = el.className || '';
+  // 被 slot 分发的元素（如 Reddit 正文容器）：克隆不带 slot 就不会被
+  // 投影显示，译文等于没出现——这是「翻了但看不见」的一类根源。
+  const slotName = el.getAttribute && el.getAttribute('slot');
+  if (slotName) out.setAttribute('slot', slotName);
   out.setAttribute('dir', 'auto');
-  out.style.display = 'block';
   try {
     out.style.color = readableColor(getComputedStyle(textBearingEl(el)).color, effectiveBackground(el));
   } catch { /* inherit */ }
   fillWithTokens(out, translated, unit.links);
   scrubTokens(out);
   out.appendChild(makeBadge());
-  // 原文自己是 flex/grid 容器时，译文作为子项要占满一行，别和原文挤在一行。
-  try {
-    const d = getComputedStyle(el).display;
-    if (d === 'flex' || d === 'inline-flex') out.style.flex = '0 0 100%';
-    else if (d === 'grid' || d === 'inline-grid') out.style.gridColumn = '1 / -1';
-  } catch { /* ignore */ }
-  el.appendChild(out);
+  el.after(out);
+  el.setAttribute('data-nexora-orig', '');
+  hideEl(el);
   return out;
 }
 
@@ -460,6 +447,7 @@ function unhideEl(el) {
 export function renderInlineUnit(unit, translated) {
   const el = unit.el;
   processedEls.add(el);
+  if (typeof unit.text === 'string') processedText.set(el, skeletonKey(unit.text));
   if (!inlineOriginals.has(el)) inlineOriginals.set(el, el.innerHTML);
   const plain = stripTokenLiterals(String(translated).replace(/\[\[L\d+\]\]/g, (tok) => {
     const link = unit.links[Number(tok.match(/\d+/)[0])];
@@ -484,6 +472,7 @@ export function renderInlineUnit(unit, translated) {
 function hideBlockUnit(unit) {
   const el = unit.el;
   processedEls.add(el);
+  if (typeof unit.text === 'string') processedText.set(el, skeletonKey(unit.text));
   el.setAttribute('data-nexora-blocked-orig', '');
   hideEl(el);
   const ph = document.createElement('div');
@@ -500,6 +489,20 @@ function hideBlockUnit(unit) {
 }
 
 export function getTranslateStats() { return { blocked: pageState.blocked, active: pageState.active }; }
+
+/** 摘掉单个元素的译文（内容变化重翻时用）：覆盖克隆、行内替换各还原一遍。 */
+function restoreUnitEl(el) {
+  try {
+    const nx = el.nextElementSibling;
+    if (nx && nx.hasAttribute && nx.hasAttribute('data-nexora-tr')) nx.remove();
+    if (el.hasAttribute('data-nexora-orig')) { unhideEl(el); el.removeAttribute('data-nexora-orig'); }
+    if (el.hasAttribute('data-nexora-repl')) {
+      const orig = inlineOriginals.get(el);
+      if (orig !== undefined) el.innerHTML = orig;
+      el.removeAttribute('data-nexora-repl');
+    }
+  } catch { /* ignore */ }
+}
 
 export function restorePage(doc = (typeof document !== 'undefined' ? document : null)) {
   if (!doc) return { restored: 0 };
@@ -520,6 +523,7 @@ export function restorePage(doc = (typeof document !== 'undefined' ? document : 
     root.querySelectorAll('[data-nexora-loading]').forEach((el) => { el.remove(); });
   }
   processedEls = new WeakSet();
+  processedText = new WeakMap();
   pageState.active = false;
   pageState.blocked = 0;
   return { restored: n };
@@ -546,14 +550,20 @@ async function translatePageInner(settings, doc = (typeof document !== 'undefine
   const incremental = Boolean(opts && opts.incremental);
   if (!incremental && pageState.active) restorePage(doc); // 绝不叠加翻译
   const cfg = settings.translate || {};
-  const mode = cfg.mode || 'bilingual';
 
   const rawUnits = collectUnits(doc);
   const work = [];
   for (const u of rawUnits) {
-    if (incremental && processedEls.has(u.el)) continue;
     const { text: rawText, links } = extractUnit(u.el);
     const text = dropStrayTokens(rawText, links.length);
+    if (incremental && processedEls.has(u.el)) {
+      // 行内单元的内容就是译文自身，不做变化检测。
+      if (u.tier === 'inline') continue;
+      // 块单元内容变了（帖子展开、就地编辑）：摘掉旧译文，按新内容重翻。
+      if (!text || processedText.get(u.el) === skeletonKey(text)) continue;
+      restoreUnitEl(u.el);
+      processedEls.delete(u.el);
+    }
     if (!text || text.length < 2) continue;
     const langAttr = (u.el.getAttribute('lang') || (u.el.closest('[lang]') || {}).lang || '');
     const tgt = unitTargetFor(text, langAttr, cfg);
@@ -569,7 +579,7 @@ async function translatePageInner(settings, doc = (typeof document !== 'undefine
     const hit = cache.get(u.key);
     if (hit) {
       try {
-        if (u.tier === 'inline') renderInlineUnit(u, hit); else renderBlockUnit(u, hit, mode);
+        if (u.tier === 'inline') renderInlineUnit(u, hit); else renderBlockUnit(u, hit);
         done += 1;
       } catch { /* element churn */ }
     } else pending.push(u);
@@ -591,7 +601,7 @@ async function translatePageInner(settings, doc = (typeof document !== 'undefine
     cache.set(u.key, fixed);
     if (cache.size > 2000) cache.delete(cache.keys().next().value);
     try {
-      if (u.tier === 'inline') renderInlineUnit(u, fixed); else renderBlockUnit(u, fixed, mode);
+      if (u.tier === 'inline') renderInlineUnit(u, fixed); else renderBlockUnit(u, fixed);
       done += 1;
     } catch { /* element churn */ }
   }
@@ -660,12 +670,40 @@ function observeAllRoots(doc) {
   }
 }
 
+// ---------- X 长帖自动展开 ----------
+// 被截断的长帖带一个「Show more」：只在自动翻译开启时点开它，先展开、
+// 再翻全文。展开是站方自己的就地渲染，点过的元素记下来不重复点；
+// 展开后内容变化由增量遍的内容指纹检测兜底重翻。
+const EXPAND_TEXTS = new Set(['Show more', '显示更多', '顯示更多']);
+const clickedExpanders = new WeakSet();
+
+export function expandTruncatedPosts(doc = document) {
+  let clicked = 0;
+  try {
+    const host = (doc && doc.location && doc.location.hostname) || '';
+    if (!/(^|\.)(x\.com|twitter\.com)$/.test(host)) return 0;
+    const candidates = new Set();
+    doc.querySelectorAll('[data-testid="tweet-text-show-more-link"]').forEach((el) => candidates.add(el));
+    doc.querySelectorAll('article a, article button, article [role="button"], article [role="link"]').forEach((el) => {
+      if (EXPAND_TEXTS.has((el.textContent || '').trim())) candidates.add(el);
+    });
+    for (const el of candidates) {
+      if (clickedExpanders.has(el) || !el.isConnected) continue;
+      if (el.closest('[data-nexora-tr]')) continue;
+      clickedExpanders.add(el);
+      try { el.click(); clicked += 1; } catch { /* ignore */ }
+    }
+  } catch { /* ignore */ }
+  return clicked;
+}
+
 function scheduleAutoPass(settings, doc) {
   if (!autoState.on || autoState.running || autoState.timer) return;
   autoState.timer = setTimeout(async () => {
     autoState.timer = null;
     if (!autoState.on || autoState.running) return;
     observeAllRoots(doc); // 新挂载的组件可能带来新的 shadow 树
+    expandTruncatedPosts(doc); // 先展开新出现的截断帖，再翻
     autoState.running = true;
     try { await translatePage(settings, doc, { incremental: true }); }
     catch (e) { console.warn('[Nexora] auto translate pass failed', e); }
@@ -677,11 +715,13 @@ function scheduleAutoPass(settings, doc) {
 export async function startAutoTranslate(settings, doc = (typeof document !== 'undefined' ? document : null)) {
   if (!doc) throw new Error('startAutoTranslate requires a browser document');
   if (autoState.on) return { translated: 0, total: 0, alreadyOn: true };
+  expandTruncatedPosts(doc); // 先展开截断帖，再翻全文
   const first = await translatePage(settings, doc, { incremental: true });
   autoState.on = true;
   try {
     autoState.observer = new MutationObserver(() => scheduleAutoPass(settings, doc));
     observeAllRoots(doc);
+    scheduleAutoPass(settings, doc); // 展开的渲染可能晚于首遍，补一遍兜底
   } catch (e) { console.warn('[Nexora] auto translate observer failed', e); }
   return first;
 }

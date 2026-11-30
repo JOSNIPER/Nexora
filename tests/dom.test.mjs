@@ -86,12 +86,13 @@ test('dom: article paragraphs are block units, links become tokens', () => {
   const second = extractUnit(units[1].el);
   assert.match(second.text, /\[\[L0\]\]/);
   assert.equal(second.links.length, 1);
-  // Bilingual render: a clone appears below, the original stays visible.
-  renderBlockUnit({ ...units[0], links: [] }, '故事的第一段。', 'bilingual');
+  // Replace render: a clone takes the original's place, the original hides.
+  renderBlockUnit({ ...units[0], links: [] }, '故事的第一段。');
   assert.ok(doc.querySelector('[data-nexora-tr]'));
-  assert.equal(units[0].el.style.display, '');
+  assert.equal(units[0].el.style.display, 'none');
   restorePage(doc);
   assert.equal(doc.querySelector('[data-nexora-tr]'), null);
+  assert.equal(units[0].el.style.display, '');
 });
 
 test('dom: YouTube-style comment — nested divs, one unit, no duplication', () => {
@@ -124,21 +125,22 @@ test('dom: GitHub-style markdown — code protected as a token, pre never a unit
   assert.equal(units.filter((u) => u.el.tagName === 'LI').length, 2);
 });
 
-test('dom: flex row units — bilingual translation goes inside, row gains no new items', () => {
+test('dom: flex row units — replace clone takes the unit place, original hides', () => {
   const doc = fixture('<div style="display:flex"><div>Trending topic number one</div><div>· · ·</div></div>');
   const row = doc.querySelector('div');
-  const before = row.children.length;
   const units = collectUnits(doc);
   const u = units.find((x) => extractUnit(x.el).text.includes('Trending topic'));
   assert.ok(u);
-  const out = renderBlockUnit({ ...u, links: [] }, '热门话题第一名', 'bilingual');
-  // Inside the unit itself: the flex row's item count is unchanged, so
-  // nav/breadcrumb/table rows are never exploded by a sibling clone.
-  assert.equal(out.parentElement, u.el);
-  assert.equal(row.children.length, before);
-  assert.equal(out.style.display, 'block');
-  restorePage(doc);
+  const out = renderBlockUnit({ ...u, links: [] }, '热门话题第一名');
+  // The clone sits exactly where the original was and the original hides,
+  // so the row's visible layout is unchanged; nothing is appended inside.
+  assert.equal(out.parentElement, row);
+  assert.equal(out.previousElementSibling, u.el);
+  assert.equal(u.el.style.display, 'none');
   assert.equal(u.el.querySelector('[data-nexora-tr]'), null);
+  restorePage(doc);
+  assert.equal(u.el.style.display, '');
+  assert.equal(doc.querySelector('[data-nexora-tr]'), null);
 });
 
 test('dom: table cells and a Reddit-style card', () => {
@@ -174,24 +176,23 @@ test('dom: open shadow DOM content is collected and rendered (Reddit shreddit ca
   const unit = units.find((u) => u.el === shadowP);
   const { text } = extractUnit(shadowP);
   assert.match(text, /Been a customer/);
-  renderBlockUnit({ ...unit, links: [] }, '当了二十多年客户，被高额费用坑惨了。', 'bilingual');
+  renderBlockUnit({ ...unit, links: [] }, '当了二十多年客户，被高额费用坑惨了。');
   const out = shadow.querySelector('[data-nexora-tr]');
   assert.ok(out, 'translation must render inside the shadow tree');
   assert.match(out.textContent, /二十多年客户/);
+  assert.equal(shadowP.style.display, 'none', 'original inside shadow tree hides');
   restorePage(doc);
   assert.equal(shadow.querySelector('[data-nexora-tr]'), null, 'restore must reach into shadow trees');
 });
 
-test('dom: slotted content — bilingual inside keeps slot, replace clone carries it', () => {
+test('dom: slotted content — replace clone carries the slot attribute', () => {
   const doc = fixture('<div><p slot="text-body">A slotted body paragraph with enough text.</p></div>');
   const p = doc.querySelector('p');
-  const inner = renderBlockUnit({ el: p, tier: 'block', links: [] }, '带 slot 的正文段落译文。', 'bilingual');
-  assert.equal(inner.parentElement, p);
-  assert.equal(p.getAttribute('slot'), 'text-body');
-  restorePage(doc);
-  const clone = renderBlockUnit({ el: p, tier: 'block', links: [] }, '带 slot 的正文段落译文。', 'replace');
+  const clone = renderBlockUnit({ el: p, tier: 'block', links: [] }, '带 slot 的正文段落译文。');
   assert.equal(clone.getAttribute('slot'), 'text-body');
+  assert.equal(p.style.display, 'none');
   restorePage(doc);
+  assert.equal(p.style.display, '');
 });
 
 test('dom: short inline badges go inline tier, long inline text stays block', () => {

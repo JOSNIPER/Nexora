@@ -133,11 +133,22 @@ body {
 .fld:last-child { border-bottom: none; }
 .fld > label, .fld > span.fld-label { color: var(--muted); font-size: 13px; flex: none; }
 .fld:focus-within > label, .fld:focus-within > span.fld-label { color: var(--ink); }
-.fld input, .fld select {
+.fld input {
   border: none; background: transparent; font: inherit; font-size: 14px;
   color: var(--ink); text-align: right; min-width: 0; flex: 1;
 }
-.fld input:focus, .fld select:focus { outline: none; }
+.fld input:focus { outline: none; }
+/* 下拉框单独成紧凑药丸：跟着 .fld 的 flex:1 拉满整行时，原生展开列表
+   会撑出一个占满卡片宽的大框，又旧又长，和真实使用场景不符。 */
+.fld select {
+  flex: none; width: auto; max-width: 200px; cursor: pointer;
+  font: inherit; font-size: 13px; color: var(--ink); text-align: left;
+  border: 1px solid var(--line); border-radius: 10px; background-color: #fff;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' fill='none' stroke='%231A1A18' stroke-width='1.6' stroke-linecap='round'/></svg>");
+  background-repeat: no-repeat; background-position: right 10px center;
+  padding: 6px 28px 6px 10px; appearance: none; -webkit-appearance: none;
+}
+.fld select:focus { outline: none; border-color: var(--ink); }
 .fld input.key { flex: none; width: 44px; text-align: center; font-weight: 700; text-transform: uppercase; }
 
 /* ---------- status / hints ---------- */

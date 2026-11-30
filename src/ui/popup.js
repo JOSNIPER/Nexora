@@ -125,7 +125,6 @@ async function renderTranslatePanel() {
     $('chk-block').checked = Boolean(t.blockAbusive);
     $('sel-target').value = t.targetLang || 'zh-CN';
     segWire('seg-engine', t.engine || 'google', async (v) => { await setSettings({ translate: { engine: v } }); setStatus(v === 'google' ? '翻译引擎切到 Google 免费，刷新网页生效' : '翻译引擎切到 AI 服务，刷新网页生效'); });
-    segWire('seg-mode', t.mode || 'bilingual', async (v) => { await setSettings({ translate: { mode: v } }); setStatus('显示方式改了，重新翻译后生效'); });
     segWire('seg-script', t.chineseScript || 'off', async (v) => { await setSettings({ translate: { chineseScript: v } }); setStatus('简繁设置改了，重新翻译后生效'); });
     segWire('seg-reply', t.replyLang || 'follow', async (v) => { await setSettings({ translate: { replyLang: v } }); setStatus('回复语言改了'); });
     $('dir-to').onchange = async (e) => { await setSettings({ translate: { directions: { ...(t.directions || {}), toTarget: e.target.checked } } }); setStatus('方向开关改了，重新翻译后生效'); };

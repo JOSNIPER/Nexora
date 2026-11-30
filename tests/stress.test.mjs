@@ -26,7 +26,7 @@ function fakeTranslate(text) {
   return '译文内容，完整一句。' + tokens.join('');
 }
 
-function fullPass(doc, mode = 'bilingual') {
+function fullPass(doc) {
   const units = collectUnits(doc);
   let rendered = 0;
   for (const u of units) {
@@ -34,7 +34,7 @@ function fullPass(doc, mode = 'bilingual') {
     if (!text || text.trim().length < 2) continue;
     const unit = { ...u, links };
     if (u.tier === 'inline') renderInlineUnit(unit, fakeTranslate(text));
-    else renderBlockUnit(unit, fakeTranslate(text), mode);
+    else renderBlockUnit(unit, fakeTranslate(text));
     rendered += 1;
   }
   return { units, rendered };
@@ -148,7 +148,7 @@ test('stress: tables, lists, blockquote, nested blocks', () => {
 
 test('stress: replace mode hides originals and restore unhides them', () => {
   const doc = fixture('<p>A plain article paragraph that will be replaced by its translation.</p><p>Second paragraph follows the same replacement path here.</p>');
-  const { rendered } = fullPass(doc, 'replace');
+  const { rendered } = fullPass(doc);
   assert.equal(rendered, 2);
   doc.querySelectorAll('[data-nexora-orig]').forEach((el) => assert.equal(el.style.display, 'none'));
   restorePage(doc);
@@ -169,13 +169,15 @@ test('stress: 60-row feed — full pass, recollect safety, exact restore', () =>
   assert.equal(doc.body.innerHTML, before, '60-row feed must restore exactly');
 });
 
-test('stress: slotted paragraph renders inside, original keeps its slot', () => {
+test('stress: slotted paragraph — replace clone carries the slot, original hides', () => {
   const doc = fixture('<div><p slot="text-body">This paragraph is distributed through a slot into the component.</p></div>');
   fullPass(doc);
   const host = doc.querySelector('p[slot="text-body"]');
-  const out = host.querySelector('[data-nexora-tr]');
-  assert.ok(out, 'slotted paragraph must produce a translation inside itself');
-  assert.equal(host.getAttribute('slot'), 'text-body');
+  const out = doc.querySelector('[data-nexora-tr]');
+  assert.ok(out, 'slotted paragraph must produce a translation clone');
+  assert.equal(out.getAttribute('slot'), 'text-body', 'clone must carry the slot or it never gets projected');
+  assert.equal(host.style.display, 'none');
   restorePage(doc);
   assert.equal(doc.querySelector('[data-nexora-tr]'), null);
+  assert.equal(host.style.display, '');
 });

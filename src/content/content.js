@@ -51,11 +51,16 @@
       if ((tc.autoSites || []).indexOf(location.hostname) >= 0 && (tc.skipSites || []).indexOf(location.hostname) < 0) {
         tt.startAutoTranslate(settings).catch(function (e) { console.warn('[Nexora] auto translate start failed', e); });
       }
-      // 自定义快捷键（Alt + 键，默认 F；manifest 命令覆盖默认值）。
-      // 在输入框里打字时不触发。
+      // 自定义快捷键（修饰键 Alt/Ctrl/Shift + 键，默认 Alt+F；
+      // manifest 命令覆盖默认值）。在输入框里打字时不触发。
       document.addEventListener('keydown', function (e) {
         try {
-          if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+          var mod = String(tc.toggleModifier || 'alt').toLowerCase();
+          var modDown = mod === 'ctrl' ? e.ctrlKey : mod === 'shift' ? e.shiftKey : e.altKey;
+          if (!modDown || e.metaKey) return;
+          if (mod !== 'alt' && e.altKey) return;
+          if (mod !== 'ctrl' && e.ctrlKey) return;
+          if (mod !== 'shift' && e.shiftKey) return;
           var want = String(tc.toggleKey || 'f').toLowerCase();
           if (!want || String(e.key || '').toLowerCase() !== want) return;
           var t = e.target;
