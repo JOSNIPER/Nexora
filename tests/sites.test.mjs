@@ -128,3 +128,39 @@ test('sites: inline buttons are replaced, never glued', () => {
     'glued inline text');
   restorePage(document);
 });
+
+const { isButtonWorthy } = await import('../src/features/video/snapshot.js');
+
+function fakeVideo({ w = 640, h = 360, attrs = {}, style = '' } = {}) {
+  const v = document.createElement('video');
+  for (const [k, val] of Object.entries(attrs)) v[k] = val;
+  if (style) v.setAttribute('style', style);
+  Object.defineProperty(v, 'clientWidth', { value: w, configurable: true });
+  Object.defineProperty(v, 'clientHeight', { value: h, configurable: true });
+  document.body.appendChild(v);
+  return v;
+}
+
+test('snapshot gate: no button where there is no real video (user requirement)', () => {
+  document.body.innerHTML = '';
+  assert.equal(isButtonWorthy(fakeVideo({ style: 'display:none', attrs: { controls: true } })), false, 'hidden video');
+  assert.equal(isButtonWorthy(fakeVideo({ w: 0, h: 0, attrs: { controls: true } })), false, 'not rendered');
+  assert.equal(isButtonWorthy(fakeVideo({ w: 1280, h: 720, attrs: { muted: true, loop: true } })), false, 'ambient loop');
+  assert.equal(isButtonWorthy(fakeVideo({ w: 200, h: 120 })), false, 'small clip without controls');
+  document.body.innerHTML = '';
+});
+
+test('snapshot gate: real videos keep their button', () => {
+  document.body.innerHTML = '';
+  assert.equal(isButtonWorthy(fakeVideo({ attrs: { controls: true } })), true, 'native controls');
+  assert.equal(isButtonWorthy(fakeVideo({})), true, 'large video without controls');
+  const wrap = document.createElement('div');
+  wrap.className = 'html5-video-player';
+  document.body.appendChild(wrap);
+  const v = document.createElement('video');
+  Object.defineProperty(v, 'clientWidth', { value: 400, configurable: true });
+  Object.defineProperty(v, 'clientHeight', { value: 225, configurable: true });
+  wrap.appendChild(v);
+  assert.equal(isButtonWorthy(v), true, 'inside a known player');
+  document.body.innerHTML = '';
+});

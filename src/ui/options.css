@@ -15,6 +15,10 @@ body { max-width: 680px; margin: 0 auto; padding: 28px 20px 40px; font-size: 14p
 #status { margin-top: 14px; }
 #status:empty { display: none; }
 
+/* 供应商测试结果专区：翻译服务卡片底部一条，空时不占位 */
+.test-result { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 4px; font-size: 13px; }
+.test-result:empty { display: none; }
+
 /* provider list (v0.1.8) */
 .prov-head { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .prov-order { font-weight: 800; font-size: 15px; min-width: 20px; }

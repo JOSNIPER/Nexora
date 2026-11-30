@@ -27,7 +27,9 @@
       throw new Error('这个站在你的「不翻译名单」里，先在面板的翻译服务里把它移出来');
     }
     var sites = (tc.autoSites || []).slice();
-    if (tt.isAutoActive()) {
+    // 开/关按设置里的名单判定，不按内容脚本的内存状态：首遍翻译要跑
+    // 几秒，内存状态滞后时按它判定会把「关」误判成「开」再开一遍。
+    if (sites.indexOf(host) >= 0) {
       var offRes = tt.stopAutoTranslate();
       await send('nexora/settings/set', { translate: { autoSites: sites.filter(function (h) { return h !== host; }) } });
       return { toggled: 'off', site: host, restored: offRes.restored };

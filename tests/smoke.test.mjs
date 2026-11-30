@@ -129,7 +129,7 @@ test('translate: dropped final punctuation is restored (user-reported)', () => {
 test('manifest: floating window with Alt+N toggle, no side panel, version 0.1.25', async () => {
   const { readFile } = await import('node:fs/promises');
   const m = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
-  assert.equal(m.version, '0.1.27');
+  assert.equal(m.version, '0.1.28');
   assert.equal(m.side_panel, undefined);
   assert.ok(!m.permissions.includes('sidePanel'));
   assert.equal(m.action.default_popup, undefined);
@@ -224,4 +224,16 @@ test('settings: defaults and deep merge', () => {
   assert.equal(DEFAULT_SETTINGS.translate.toggleModifier, 'alt');
   const withSite = mergeSettings(structuredClone(DEFAULT_SETTINGS), { translate: { autoSites: ['x.com'] } });
   assert.deepEqual(withSite.translate.autoSites, ['x.com']);
+});
+
+test('detectUnitLang: short Latin word leniency only when opted in', () => {
+  // 整页路径：单个英文词证据不足，听界面语言（中文界面判中文，不翻）。
+  assert.equal(detectUnitLang('Congratulations!', 'zh-CN'), 'zh');
+  assert.equal(detectUnitLang('Shorts', 'zh-CN'), 'zh');
+  // 拆解路径：长词或带句末标点的短评论判外文；界面保留词仍受保护。
+  assert.equal(detectUnitLang('Congratulations!', 'zh-CN', { shortLatinWord: true }), 'en');
+  assert.equal(detectUnitLang('Incredible', 'zh-CN', { shortLatinWord: true }), 'en');
+  assert.equal(detectUnitLang('Bravo!', 'zh-CN', { shortLatinWord: true }), 'en');
+  assert.equal(detectUnitLang('Shorts', 'zh-CN', { shortLatinWord: true }), 'zh');
+  assert.equal(detectUnitLang('News', 'zh-CN', { shortLatinWord: true }), 'zh');
 });

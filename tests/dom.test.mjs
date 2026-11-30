@@ -11,7 +11,7 @@ globalThis.document = dom.window.document;
 globalThis.getComputedStyle = dom.window.getComputedStyle;
 globalThis.NodeFilter = dom.window.NodeFilter;
 
-const { collectUnits, extractUnit, renderInlineUnit, renderBlockUnit, restorePage, isVisuallyHidden, allRoots } =
+const { collectUnits, extractUnit, renderInlineUnit, renderBlockUnit, restorePage, isVisuallyHidden, allRoots, translatePage } =
   await import('../src/features/translate/translate.js');
 
 function fixture(html) {
@@ -202,5 +202,174 @@ test('dom: short inline badges go inline tier, long inline text stays block', ()
   const long = units.find((u) => extractUnit(u.el).text.startsWith('This is a much longer'));
   assert.ok(badge && badge.tier === 'inline', 'short badge must be inline tier');
   assert.ok(long && long.tier === 'block', 'long inline text must stay block tier');
+  restorePage(doc);
+});
+
+test('dom: feed titles — heading wrapped in a link is a block unit', () => {
+  const doc = fixture('<div><a href="/r/x/comments/1"><h1>Looking for a reliable agent in China</h1></a></div>');
+  const units = collectUnits(doc);
+  const title = units.find((u) => u.el.tagName === 'H1');
+  assert.ok(title && title.tier === 'block', 'wrapped heading must be collected as a block');
+  assert.ok(!units.some((u) => u.el.tagName === 'A'), 'the wrapping link itself is not a unit');
+  assertNoNesting(units);
+});
+
+test('dom: feed titles — heading in a link with extra text stays skipped', () => {
+  const doc = fixture('<div><a href="/x"><h1>Some post title here</h1><span>12 comments</span></a></div>');
+  const units = collectUnits(doc);
+  assert.ok(!units.some((u) => u.el.tagName === 'H1'), 'mixed-content link is navigation chrome, not a title');
+});
+
+test('dom: feed titles — bare-text title link is an inline unit, href survives', () => {
+  const doc = fixture('<div><a href="/r/Wechat/comments/2">How to get the Chinese version</a></div>');
+  const units = collectUnits(doc);
+  const link = units.find((u) => u.el.tagName === 'A');
+  assert.ok(link && link.tier === 'inline', 'bare title link must be an inline unit');
+  renderInlineUnit({ ...link, links: [] }, '如何获取中文版');
+  const a = doc.querySelector('a');
+  assert.equal(a.textContent, '如何获取中文版');
+  assert.equal(a.getAttribute('href'), '/r/Wechat/comments/2');
+  restorePage(doc);
+  assert.equal(a.textContent, 'How to get the Chinese version');
+});
+
+test('dom: link inside a paragraph stays a token, never a separate unit', () => {
+  const doc = fixture('<p>A paragraph that mentions <a href="/y">a linked phrase</a> in the middle of its sentence.</p>');
+  const units = collectUnits(doc);
+  assert.equal(units.length, 1);
+  assert.equal(units[0].el.tagName, 'P');
+  assert.match(extractUnit(units[0].el).text, /\[\[L0\]\]/);
+});
+
+const GTX = [[['译文内容，完整一句。', 'source text']], null, 'en'];
+const googleSettings = { translate: { engine: 'google', targetLang: 'zh-CN' } };
+
+test('dom: YouTube grid title — heading wrapping one link translates the link label', async () => {
+  const doc = fixture('<h3 class="t"><a id="video-title-link" href="/watch?v=abc"><span id="video-title">Is China becoming the next Japan after all?</span></a></h3>');
+  globalThis.fetch = async () => ({ ok: true, json: async () => GTX });
+  const r = await translatePage(googleSettings, doc);
+  assert.equal(r.translated, 1, 'a title that is only a link must still translate');
+  const a = doc.querySelector('a#video-title-link');
+  assert.equal(a.getAttribute('href'), '/watch?v=abc', 'link target untouched');
+  assert.ok(a.hasAttribute('data-nexora-repl'), 'label replaced in place inside the link');
+  assert.match(a.textContent, /译文内容/);
+  restorePage(doc);
+  assert.match(a.textContent, /Is China becoming/);
+});
+
+test('dom: YouTube search title — bare-text link inside a heading translates', async () => {
+  const doc = fixture('<h3><a id="video-title" href="/watch?v=x">Chinas Robots Are Getting Scarily Human.</a></h3>');
+  globalThis.fetch = async () => ({ ok: true, json: async () => GTX });
+  const r = await translatePage(googleSettings, doc);
+  assert.equal(r.translated, 1);
+  const a = doc.querySelector('a#video-title');
+  assert.match(a.textContent, /译文内容/);
+  restorePage(doc);
+  assert.match(a.textContent, /Scarily Human/);
+});
+
+test('dom: title link wrapping a custom text element is collected as an inline unit', () => {
+  const doc = fixture('<div><a href="/watch?v=y"><yt-formatted-string>How much do immigrants actually cost taxpayers?</yt-formatted-string></a></div>');
+  const units = collectUnits(doc);
+  const link = units.find((u) => u.el.tagName === 'A');
+  assert.ok(link && link.tier === 'inline', 'yt-formatted-string child must not disqualify the title link');
+});
+
+test('dom: a lone code element is not converted into a link-label unit', async () => {
+  const doc = fixture('<pre><code>const answer = computeTotal(items);</code></pre>');
+  globalThis.fetch = async () => ({ ok: true, json: async () => GTX });
+  const r = await translatePage(googleSettings, doc);
+  assert.equal(r.translated, 0, 'code stays untranslated');
+  restorePage(doc);
+});
+
+const aiSettings = { translate: { engine: 'ai', targetLang: 'zh-CN', providers: [{ id: 'p1', name: 'mock', baseURL: 'https://mock.example/v1', apiKey: 'k', model: 'm' }] } };
+
+function batchReply(reqBody) {
+  const userMsg = reqBody.messages[reqBody.messages.length - 1].content;
+  const ids = [...userMsg.matchAll(/@@(\d+) into /g)].map((m) => Number(m[1]));
+  const content = ids.map((id) => `@@${id} OK\n译文内容，完整一句。`).join('\n');
+  return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content } }] }) };
+}
+
+test('dom: AI batch that fails once is retried within the same run', async () => {
+  const doc = fixture('<p>First paragraph that must survive a flaky provider.</p><p>Second paragraph on the same page here.</p>');
+  let calls = 0;
+  globalThis.fetch = async (url, opts) => {
+    calls += 1;
+    if (calls === 1) throw new Error('network down');
+    return batchReply(JSON.parse(opts.body));
+  };
+  const r = await translatePage(aiSettings, doc);
+  assert.equal(r.translated, 2, 'one transient batch failure must not leave原文 holes');
+  assert.ok(calls >= 2, 'the missed units were requested again');
+  assert.equal(doc.querySelectorAll('[data-nexora-tr]').length, 2);
+  restorePage(doc);
+});
+
+test('dom: AI provider fully down still surfaces the error, no spinner left', async () => {
+  const doc = fixture('<p>A paragraph whose provider never answers at all.</p>');
+  globalThis.fetch = async () => { throw new Error('network down'); };
+  await assert.rejects(() => translatePage(aiSettings, doc), /network down/);
+  assert.equal(doc.querySelectorAll('[data-nexora-loading]').length, 0);
+  restorePage(doc);
+});
+
+test('dom: badge style is stretch-proof and fixed-size in a flex unit (Reddit rules case)', () => {
+  const doc = fixture('<div class="rule-text" style="display:flex">Do not spam your own website or promote any service unless you have been verified by the moderators first.</div>');
+  const el = doc.querySelector('.rule-text');
+  const out = renderBlockUnit({ el, text: el.textContent, links: [] }, '未经版主验证，不要刷自己的网站或推广任何服务。');
+  const badge = out.querySelector('.nexora-badge');
+  assert.ok(badge, 'badge rendered');
+  const style = badge.getAttribute('style');
+  assert.match(style, /flex:none/, 'badge refuses flex grow/shrink');
+  assert.match(style, /align-self:flex-start/, 'badge refuses cross-axis stretch');
+  assert.match(style, /height:15px/, 'badge height is pinned');
+  assert.match(style, /line-height:15px/);
+  restorePage(doc);
+});
+
+test('dom: Instagram comment rows — mixed-language <li> decomposes to its leaves', async () => {
+  const doc = fixture('<div role="dialog"><ul>'
+    + '<li><div><a href="/lewishamilton/">lewishamilton</a> <span dir="auto">Welcome to the club champ</span></div><div><span>3周</span> <span>152,215次赞</span> <span>回复</span></div></li>'
+    + '<li><div><a href="/pierregasly/">pierregasly</a> <span dir="auto">Congrats bro!! Incredible year!!</span></div><div><span>3周</span> <span>47,421次赞</span> <span>回复</span></div></li>'
+    + '</ul></div>');
+  globalThis.fetch = async () => ({ ok: true, json: async () => GTX });
+  const r = await translatePage(googleSettings, doc);
+  assert.equal(r.translated, 2, 'both English comments translate despite the mixed-language <li>');
+  assert.equal(doc.querySelectorAll('[data-nexora-tr], [data-nexora-repl]').length >= 2, true);
+  assert.match(doc.body.textContent, /152,215次赞/, 'Chinese UI strings stay untouched');
+  assert.match(doc.body.textContent, /回复/);
+  restorePage(doc);
+  assert.match(doc.body.textContent, /Welcome to the club champ/, 'restore brings the comments back');
+});
+
+test('dom: already-Chinese comment row is left completely alone', async () => {
+  const doc = fixture('<ul><li><div><a href="/u/">某用户</a> <span dir="auto">为你感到骄傲，冠军！恭喜！</span></div><div><span>4周</span> <span>68,015次赞</span> <span>回复</span></div></li></ul>');
+  globalThis.fetch = async () => ({ ok: true, json: async () => GTX });
+  const r = await translatePage(googleSettings, doc);
+  assert.equal(r.translated, 0);
+  assert.equal(doc.querySelectorAll('[data-nexora-tr], [data-nexora-repl]').length, 0);
+  restorePage(doc);
+});
+
+test('dom: English-dominant comment <li> is decomposed, meta line keeps its own spans', async () => {
+  const doc = fixture('<ul><li><div><a href="/mercedesamgf1/">mercedesamgf1</a> <span dir="auto">What a day, what a season this has been for the whole team back at the factory.</span></div><div><span>4周</span> <span>55,144次赞</span> <span>回复</span></div></li></ul>');
+  globalThis.fetch = async () => ({ ok: true, json: async () => GTX });
+  const r = await translatePage(googleSettings, doc);
+  assert.equal(r.translated, 1, 'the comment itself translates');
+  const li = doc.querySelector('li');
+  assert.ok(!li.hasAttribute('data-nexora-orig'), 'the <li> itself is never wholesale-replaced');
+  assert.equal(doc.querySelectorAll('li[data-nexora-tr]').length, 0, 'no flattened <li> clone');
+  assert.match(doc.body.textContent, /55,144次赞/, 'meta numbers stay in place');
+  restorePage(doc);
+  assert.match(doc.body.textContent, /What a day, what a season/);
+});
+
+test('dom: one-word foreign comment translates via the decomposition leniency', async () => {
+  const doc = fixture('<ul><li><div><a href="/cadillacf1/">cadillacf1</a> <span dir="auto">Congratulations!</span></div><div><span>4周</span> <span>34,273次赞</span> <span>回复</span></div></li></ul>');
+  globalThis.fetch = async () => ({ ok: true, json: async () => GTX });
+  const r = await translatePage(googleSettings, doc);
+  assert.equal(r.translated, 1, 'Congratulations! must not be vetoed by the zh-CN page lang');
   restorePage(doc);
 });

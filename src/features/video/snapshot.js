@@ -68,6 +68,7 @@ function makeSnapButton(video, container) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'nexora-snap-btn';
+  btn._nexoraVideo = video; // 供 scan 清理：视频没了/不配了，按钮跟着撤
   btn.title = 'Nexora 截图：存当前帧（原始分辨率）';
   btn.setAttribute('aria-label', 'Nexora 视频截图');
   btn.innerHTML = CAMERA_SVG;
@@ -83,8 +84,30 @@ function makeSnapButton(video, container) {
   return btn;
 }
 
+/**
+ * 什么样的视频才配挂截图按钮：页面上没有正经视频时绝不出现按钮
+ * （用户明确要求）。隐藏/未渲染的、动图式循环背景（muted+loop 无控制
+ * 条）、小尺寸无控制条的短带视频都不算「有视频」；已知播放器主视频
+ * 与带控制条的、尺寸够大的视频才算。
+ */
+export function isButtonWorthy(video) {
+  if (!video || !video.isConnected) return false;
+  try {
+    const cs = getComputedStyle(video);
+    if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+  } catch { /* ignore */ }
+  const w = video.clientWidth || 0;
+  const h = video.clientHeight || 0;
+  if (w < 2 || h < 2) return false; // 没在页面上渲染出来的视频
+  if (video.closest('.html5-video-player, .bpx-player-primary-area, .bilibili-player, [class*="bpx-player"]')) return true;
+  if (video.muted && video.loop && !video.controls) return false; // 动图/氛围背景
+  if (video.controls) return true;
+  return w >= 320 && h >= 180;
+}
+
 function attachToPlayer(video) {
   if (!video || video.dataset.nexoraSnap === '1') return;
+  if (!isButtonWorthy(video)) return;
   // YouTube：右侧控制组。
   const ytRoot = video.closest('.html5-video-player');
   const ytBar = ytRoot && ytRoot.querySelector('.ytp-right-controls');
@@ -119,7 +142,19 @@ function attachToPlayer(video) {
 
 export function initPlayerButtons() {
   if (typeof document === 'undefined') return { scan: () => {} };
-  const scan = () => { try { document.querySelectorAll('video').forEach(attachToPlayer); } catch { /* ignore */ } };
+  const scan = () => {
+    try {
+      // 先清理：视频被移除、隐藏或变成氛围背景后，按钮不许留下来。
+      document.querySelectorAll('.nexora-snap-btn').forEach((btn) => {
+        const v = btn._nexoraVideo;
+        if (!v || !v.isConnected || !isButtonWorthy(v)) {
+          btn.remove();
+          if (v && v.dataset) delete v.dataset.nexoraSnap;
+        }
+      });
+      document.querySelectorAll('video').forEach(attachToPlayer);
+    } catch { /* ignore */ }
+  };
   scan();
   let pending = false;
   try {

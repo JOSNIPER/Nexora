@@ -130,3 +130,29 @@ test('loading: English text under a zh-CN lang ancestor still translates (Reddit
   assert.equal(doc.querySelectorAll('[data-nexora-tr]').length, 2);
   restorePage(doc);
 });
+
+test('loading: turning auto off mid-flight drops the in-flight results (toggle race)', async () => {
+  const doc = fixture('<p>First mid-flight paragraph for the stop race check.</p><p>Second mid-flight paragraph for the stop race check.</p>');
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  globalThis.fetch = async () => { await gate; return { ok: true, json: async () => GTX }; };
+  const p = T.startAutoTranslate(settings, doc);
+  await flush(); await flush();
+  assert.equal(T.isAutoActive(), true, 'auto is on while the first pass is still running');
+  // 用户在首遍还没跑完时点关：还原之后，在途结果不许再把译文刷回来。
+  T.stopAutoTranslate(doc);
+  release();
+  await p;
+  assert.equal(doc.querySelectorAll('[data-nexora-tr]').length, 0, 'nothing renders after stop');
+  assert.equal(doc.querySelectorAll('[data-nexora-loading]').length, 0, 'no spinner left');
+  assert.equal(T.isAutoActive(), false);
+});
+
+test('loading: an auto pass queued before stop is a no-op', async () => {
+  const doc = fixture('<p>A paragraph that a stale queued pass must never touch.</p>');
+  globalThis.fetch = async () => ({ ok: true, json: async () => GTX });
+  const r = await T.translatePage(settings, doc, { incremental: true, autoPass: true });
+  assert.equal(r.translated, 0, 'auto pass refuses to run while auto is off');
+  assert.equal(doc.querySelectorAll('[data-nexora-tr]').length, 0);
+  restorePage(doc);
+});

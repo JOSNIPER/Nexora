@@ -72,8 +72,16 @@ function renderProviders(openId) {
     head.appendChild(mkBtn('测试', (ev) => {
       const btn = ev.currentTarget;
       btn.disabled = true;
-      setStatus(`正在测「${prov.name || '未命名服务'}」…`);
-      testProvider(prov, (msg, isErr) => { setStatus(`「${prov.name || '未命名服务'}」${msg}`, isErr); btn.disabled = false; });
+      // 结果写进本卡片底部的专区（用户指定）：原来写到页面最底部的
+      // 全局状态行，点了测试要滚到底才看得见。
+      const out = $('test-result');
+      out.classList.remove('error');
+      out.textContent = `正在测「${prov.name || '未命名服务'}」…`;
+      testProvider(prov, (msg, isErr) => {
+        out.textContent = `「${prov.name || '未命名服务'}」${msg}`;
+        out.classList.toggle('error', Boolean(isErr));
+        btn.disabled = false;
+      });
     }));
     head.appendChild(mkBtn(openId === prov.id ? '收起' : '编辑', () => renderProviders(openId === prov.id ? null : prov.id)));
     head.appendChild(mkBtn('删除', async () => {
