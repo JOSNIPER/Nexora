@@ -196,7 +196,7 @@ function isExcluded(el) {
   if (!el || !el.tagName) return true;
   if (SKIP_TAGS.has(el.tagName)) return true;
   if (isVisuallyHidden(el)) return true;
-  if (el.closest('[data-nexora-tr], [data-nexora-inline], [data-nexora-repl], [contenteditable="true"], script, style, noscript')) return true;
+  if (el.closest('[data-nexora-tr], [data-nexora-inline], [data-nexora-repl], [data-nexora-loading], [contenteditable="true"], script, style, noscript')) return true;
   // 无障碍专用子树镜像可见文本，翻译它们只会重复内容。
   if (el.closest('[aria-hidden="true"], [hidden]')) return true;
   const cls = typeof el.className === 'string' ? el.className : '';
@@ -313,6 +313,72 @@ function fillWithTokens(container, translated, links) {
   links.forEach((a, i) => { if (!used.has(i)) container.append(' ', a.cloneNode(true)); });
 }
 
+// ---------- 翻译状态提示：加载圈 + 译文标识 ----------
+// 等待中的单元在译文将出现的位置末尾挂一个小加载圈，译文落地后换成
+// 浅色「译」标识。两者都自带样式（加载圈用 SVG 自带旋转动画），不往页面
+// 注入样式表：shadow 树不吃 document 的样式表，注入的 <style> 还会破坏
+// 「还原后与原页面逐字节一致」的保证。
+const SVGNS = 'http://www.w3.org/2000/svg';
+
+function makeSpinner() {
+  const wrap = document.createElement('span');
+  wrap.setAttribute('data-nexora-loading', '');
+  wrap.setAttribute('aria-hidden', 'true');
+  const svg = document.createElementNS(SVGNS, 'svg');
+  svg.setAttribute('width', '12');
+  svg.setAttribute('height', '12');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('style', 'display:inline-block;margin-left:6px;vertical-align:-1px');
+  const g = document.createElementNS(SVGNS, 'g');
+  const track = document.createElementNS(SVGNS, 'circle');
+  track.setAttribute('cx', '12'); track.setAttribute('cy', '12'); track.setAttribute('r', '9');
+  track.setAttribute('fill', 'none');
+  track.setAttribute('stroke', 'rgba(127,127,127,.25)');
+  track.setAttribute('stroke-width', '3');
+  const arc = document.createElementNS(SVGNS, 'path');
+  arc.setAttribute('d', 'M21 12a9 9 0 0 0-9-9');
+  arc.setAttribute('fill', 'none');
+  arc.setAttribute('stroke', 'rgba(127,127,127,.85)');
+  arc.setAttribute('stroke-width', '3');
+  arc.setAttribute('stroke-linecap', 'round');
+  const anim = document.createElementNS(SVGNS, 'animateTransform');
+  anim.setAttribute('attributeName', 'transform');
+  anim.setAttribute('type', 'rotate');
+  anim.setAttribute('from', '0 12 12');
+  anim.setAttribute('to', '360 12 12');
+  anim.setAttribute('dur', '0.7s');
+  anim.setAttribute('repeatCount', 'indefinite');
+  g.append(track, arc, anim);
+  svg.appendChild(g);
+  wrap.appendChild(svg);
+  return wrap;
+}
+
+export function showLoading(unit) {
+  const el = unit.el;
+  try {
+    if (unit._loading) return;
+    const sp = makeSpinner();
+    el.appendChild(sp);
+    unit._loading = sp;
+  } catch { /* ignore */ }
+}
+
+export function hideLoading(unit) {
+  try { if (unit._loading) unit._loading.remove(); } catch { /* ignore */ }
+  unit._loading = null;
+}
+
+function makeBadge() {
+  const b = document.createElement('span');
+  b.className = 'nexora-badge';
+  b.setAttribute('data-nexora-badge', '');
+  b.setAttribute('aria-hidden', 'true');
+  b.setAttribute('style', 'display:inline-block;margin-left:6px;padding:0 4px;border-radius:4px;background:rgba(127,127,127,.13);color:rgba(127,127,127,.95);font-size:10px;line-height:1.5;font-style:normal;font-weight:400;vertical-align:baseline;user-select:none;white-space:nowrap');
+  b.textContent = '译';
+  return b;
+}
+
 function scrubTokens(root) {
   // 兜底：无论译文走哪条路进 DOM，裸 [[L<n>]] 令牌绝不能被读者看到。
   try {
@@ -344,6 +410,7 @@ export function renderBlockUnit(unit, translated, mode) {
     } catch { /* inherit */ }
     fillWithTokens(out, translated, unit.links);
     scrubTokens(out);
+    out.appendChild(makeBadge());
     el.after(out);
     el.setAttribute('data-nexora-orig', '');
     hideEl(el);
@@ -362,6 +429,7 @@ export function renderBlockUnit(unit, translated, mode) {
   } catch { /* inherit */ }
   fillWithTokens(out, translated, unit.links);
   scrubTokens(out);
+  out.appendChild(makeBadge());
   // 原文自己是 flex/grid 容器时，译文作为子项要占满一行，别和原文挤在一行。
   try {
     const d = getComputedStyle(el).display;
@@ -449,6 +517,7 @@ export function restorePage(doc = (typeof document !== 'undefined' ? document : 
       el.removeAttribute('data-nexora-blocked-orig');
     });
     root.querySelectorAll('[data-nexora-blocked]').forEach((el) => { el.remove(); n += 1; });
+    root.querySelectorAll('[data-nexora-loading]').forEach((el) => { el.remove(); });
   }
   processedEls = new WeakSet();
   pageState.active = false;
@@ -458,7 +527,17 @@ export function restorePage(doc = (typeof document !== 'undefined' ? document : 
 
 // ---------- 主流程 ----------
 
-export async function translatePage(settings, doc = (typeof document !== 'undefined' ? document : null), opts = {}) {
+// 翻译运行串行化：本站自动翻译的首遍与手动开关、观察器的增量遍可能
+// 在同一页上重叠发起；并发的两遍会在彼此渲染前收集到同一批单元，
+// 各自渲染一份，译文成双。排队执行，后到的一遍只补没翻过的元素。
+let runChain = Promise.resolve();
+export function translatePage(settings, doc = (typeof document !== 'undefined' ? document : null), opts = {}) {
+  const run = runChain.then(() => translatePageInner(settings, doc, opts));
+  runChain = run.catch(() => {});
+  return run;
+}
+
+async function translatePageInner(settings, doc = (typeof document !== 'undefined' ? document : null), opts = {}) {
   const engine = effectiveEngine(settings);
   if (engine === 'ai' && !usableProviders(settings).length) {
     throw new Error('还没配 AI 翻译服务：先去设置页添加，或者在面板的「翻译服务」里切到 Google 免费引擎。');
@@ -496,8 +575,11 @@ export async function translatePage(settings, doc = (typeof document !== 'undefi
     } else pending.push(u);
   }
 
+  for (const u of pending) showLoading(u);
+
   const blockOn = Boolean(cfg.blockAbusive) && engine === 'ai';
   function applyResult(u, r) {
+    hideLoading(u);
     if (!r || !r.text) return;
     if (blockOn && r.abusive) {
       // 判为人身攻击：隐藏原文而非展示译文（仅块单元；行内 UI 串不动）。
@@ -514,6 +596,7 @@ export async function translatePage(settings, doc = (typeof document !== 'undefi
     } catch { /* element churn */ }
   }
 
+  try {
   if (engine === 'google') {
     // 免费引擎逐片请求、三路并发：没有协议可漂移，结果逐单元落地。
     let gi = 0;
@@ -547,6 +630,10 @@ export async function translatePage(settings, doc = (typeof document !== 'undefi
     };
     const worker = async () => { while (bi < batches.length) { const b = batches[bi]; bi += 1; await runBatch(b); } };
     await Promise.all([worker(), worker()]);
+  }
+  } finally {
+    // 失败的单元不留加载圈（成功的已在 applyResult 里摘掉，重复摘无副作用）。
+    for (const u of pending) hideLoading(u);
   }
 
   if (done > 0) pageState.active = true;
