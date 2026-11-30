@@ -2,7 +2,7 @@
 // （筛选/预览/复制/下载/HLS 合并）+ 页面视频媒体控制。
 // 操作对象是打开本页时所在的标签（URL ?tab= 指定），不是本页自己。
 import { formatSize } from '../features/media/sniffer.js';
-import { mergeHlsToMp4 } from '../features/media/hls.js';
+import { mergeHlsToMp4, parsePlaylist, variantLabel } from '../features/media/hls.js';
 
 const $ = (id) => document.getElementById(id);
 const statusEl = $('status');
@@ -60,6 +60,8 @@ let mediaPaused = false;
 const mediaSelected = new Set();
 let mediaExpanded = null;
 const mediaBusy = new Map(); // url -> 按钮上的进度文案
+const mediaCancel = new Map(); // url -> {aborted} 取消令牌
+let variantChoices = null; // { url, variants } 待选清晰度的主列表
 
 function fmtTime(sec) {
   const s = Math.max(0, Math.floor(Number(sec) || 0));
@@ -104,6 +106,8 @@ async function refreshMedia() {
     mediaAll = [...byUrl.values()].sort((a, b) => (KIND_RANK[a.kind] ?? 9) - (KIND_RANK[b.kind] ?? 9));
     for (const u of [...mediaSelected]) if (!byUrl.has(u)) mediaSelected.delete(u);
     $('media-count').textContent = String(mediaAll.length);
+    const mseHint = $('media-mse-hint');
+    if (mseHint) mseHint.hidden = !(mediaAll.length > 0 && mediaAll.every((x) => x.kind === 'segment'));
     $('media-pause').textContent = mediaPaused ? '继续捕捉' : '暂停捕捉';
     $('page-title').textContent = mediaPageTitle ? `来源：${mediaPageTitle}` : '';
     renderMediaList();
@@ -169,6 +173,12 @@ function mediaRow(r) {
   btnDl.disabled = mediaBusy.has(r.url);
   btnDl.addEventListener('click', () => downloadResource(r).catch((e) => setStatus(String(e.message || e), true)));
   row.append(check, tag, main, btnPreview, btnCopy, btnDl);
+  if (mediaBusy.has(r.url)) {
+    const btnCancel = document.createElement('button');
+    btnCancel.className = 'mini'; btnCancel.type = 'button'; btnCancel.textContent = '取消';
+    btnCancel.addEventListener('click', () => { const t = mediaCancel.get(r.url); if (t) t.aborted = true; });
+    row.appendChild(btnCancel);
+  }
   wrap.appendChild(row);
   if (mediaExpanded === r.url) wrap.appendChild(mediaDetail(r));
   return wrap;
@@ -201,10 +211,30 @@ function mediaDetail(r) {
   } else if (r.format === 'm3u8') {
     const p = document.createElement('p');
     p.className = 'media-detail-line';
-    p.textContent = 'HLS 播放列表：点「下载」会在线合并成一个 MP4。';
+    p.textContent = 'HLS 播放列表：点「下载」会在线合并成一个 MP4。主列表有多档清晰度时会先让你选。';
     d.appendChild(p);
+    if (variantChoices && variantChoices.url === r.url) {
+      const box = document.createElement('div');
+      box.className = 'mc-btns';
+      for (const v of variantChoices.variants) {
+        const b = document.createElement('button');
+        b.className = 'mini'; b.type = 'button';
+        b.textContent = `合并 ${variantLabel(v)}`;
+        b.addEventListener('click', () => downloadResource(r, v.url).catch((e) => setStatus(String(e.message || e), true)));
+        box.appendChild(b);
+      }
+      d.appendChild(box);
+    }
   }
   return d;
+}
+
+// 下载文件名：资源名是 playlist/index 这类通用名时，用网页标题命名。
+const GENERIC_NAMES = new Set(['playlist', 'index', 'master', 'manifest', 'videoplayback', 'media', 'stream', 'play']);
+function downloadName(r, ext) {
+  let base = String(r.name || '').replace(/\.[a-z0-9]{2,5}$/i, '');
+  if ((!base || GENERIC_NAMES.has(base.toLowerCase())) && mediaPageTitle) base = mediaPageTitle.slice(0, 80);
+  return safeFilename(base || 'media', ext);
 }
 
 function safeFilename(name, fallbackExt) {
@@ -213,25 +243,47 @@ function safeFilename(name, fallbackExt) {
   return n;
 }
 
-async function downloadResource(r) {
+async function downloadResource(r, variantUrl) {
   if (r.format === 'm3u8') {
+    // 主列表有多档清晰度时先让用户选，不写死最高码率（大文件吃内存）。
+    if (!variantUrl) {
+      try {
+        const text = await (await fetch(r.url, { credentials: 'include' })).text();
+        const parsed = parsePlaylist(text, r.url);
+        if (parsed.type === 'master' && parsed.variants.length > 1) {
+          variantChoices = { url: r.url, variants: parsed.variants };
+          mediaExpanded = r.url;
+          renderMediaList();
+          setStatus('这个列表有多档清晰度，在展开区选一档再合并');
+          return;
+        }
+      } catch { /* 探测失败就按默认（最高码率）直接合 */ }
+    }
+    const token = { aborted: false };
+    mediaCancel.set(r.url, token);
     mediaBusy.set(r.url, '合并中 0%');
     renderMediaList();
     try {
       const out = await mergeHlsToMp4(r.url, {
+        variantUrl,
+        signal: token,
         onProgress: (done, total) => { mediaBusy.set(r.url, `合并中 ${Math.round((done / total) * 100)}%`); renderMediaList(); },
       });
       const blobUrl = URL.createObjectURL(out.blob);
-      await chrome.downloads.download({ url: blobUrl, filename: safeFilename(String(r.name || 'video').replace(/\.m3u8$/i, ''), 'mp4') });
+      await chrome.downloads.download({ url: blobUrl, filename: downloadName(r, 'mp4') });
       setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
       setStatus(`合并完成：${out.segments} 个分片${out.duration ? `，时长约 ${fmtTime(out.duration)}` : ''}，已开始下载`);
+    } catch (e) {
+      if (token.aborted) setStatus('合并已取消');
+      else throw e;
     } finally {
       mediaBusy.delete(r.url);
+      mediaCancel.delete(r.url);
       renderMediaList();
     }
     return;
   }
-  await chrome.downloads.download({ url: r.url, filename: safeFilename(r.name, r.ext) });
+  await chrome.downloads.download({ url: r.url, filename: downloadName(r, r.ext) });
   if (r.format === 'dash') setStatus('DASH 播放列表已下载（.mpd 本身不是视频，合并暂不支持）');
   else setStatus(`开始下载：${r.name || r.url}`);
 }
@@ -247,67 +299,6 @@ async function downloadSelected() {
   setStatus(errs.length ? `下载 ${ok}/${rows.length}，失败：${errs[0]}` : `已开始下载 ${ok} 个`, errs.length > 0);
 }
 
-// ---------- 媒体控制 ----------
-
-let mcVideos = [];
-let mcIndex = 0;
-
-function fmtClock(sec) { return fmtTime(sec); }
-
-async function refreshMediaControl(rebuild = true) {
-  let videos;
-  try {
-    const data = await sendAction('media-videos');
-    videos = (data && data.videos) || [];
-  } catch { videos = []; }
-  const card = $('mc-card');
-  if (!videos.length) { card.hidden = true; mcVideos = []; return; }
-  card.hidden = false;
-  const countChanged = videos.length !== mcVideos.length;
-  mcVideos = videos;
-  if (mcIndex >= mcVideos.length) mcIndex = 0;
-  if (rebuild || countChanged) {
-    const sel = $('mc-select');
-    sel.textContent = '';
-    mcVideos.forEach((v, i) => {
-      const o = document.createElement('option');
-      o.value = String(i);
-      o.textContent = `视频 ${i + 1}${v.vw ? `（${v.vw}x${v.vh}）` : ''}`;
-      sel.appendChild(o);
-    });
-    sel.value = String(mcIndex);
-  }
-  renderMcState();
-}
-
-function renderMcState() {
-  const v = mcVideos[mcIndex];
-  if (!v) return;
-  $('mc-toggle').textContent = v.paused ? '播放' : '暂停';
-  $('mc-rate').textContent = `${(v.rate || 1).toFixed(1)}x`;
-  $('mc-time').textContent = `${fmtClock(v.currentTime)} / ${fmtClock(v.duration)}`;
-  const seek = $('mc-seek');
-  seek.max = v.duration > 0 ? String(v.duration) : '100';
-  if (document.activeElement !== seek) seek.value = String(v.currentTime || 0);
-  const vol = $('mc-volume');
-  if (document.activeElement !== vol) vol.value = String(Math.round((v.muted ? 0 : v.volume || 0) * 100));
-  $('mc-mute').textContent = v.muted ? '取消静音' : '静音';
-  $('mc-loop').textContent = v.loop ? '循环中' : '循环';
-}
-
-async function mcCommand(cmd, value) {
-  try {
-    const st = await sendAction('media-control', { i: mcIndex, cmd, value });
-    if (st) { mcVideos[mcIndex] = st; renderMcState(); }
-    // 倍速与全局倍速是同一件事：写回设置，其他标签/框架跟着同步，
-    // 也免得页面 DOM 一变就被全局倍率的 MutationObserver 改回去。
-    if (cmd === 'rate' && st) {
-      try { await chrome.runtime.sendMessage({ type: 'nexora/settings/set', payload: { videoSpeed: { currentRate: st.rate } } }); } catch { /* 同步尽力而为 */ }
-    }
-    return true;
-  } catch (e) { setStatus(String(e.message || e), true); return false; }
-}
-
 // ---------- 接线 ----------
 
 $('media-filter').querySelectorAll('button').forEach((b) => {
@@ -317,7 +308,7 @@ $('media-filter').querySelectorAll('button').forEach((b) => {
     renderMediaList();
   });
 });
-$('btn-refresh').addEventListener('click', () => { refreshMedia(); refreshMediaControl(); });
+$('btn-refresh').addEventListener('click', () => { refreshMedia(); });
 $('media-pause').addEventListener('click', async () => {
   try {
     const res = await chrome.runtime.sendMessage({ type: 'nexora/media/set-paused', payload: { paused: !mediaPaused } });
@@ -347,22 +338,6 @@ $('media-invert').addEventListener('click', () => {
 });
 $('media-download-sel').addEventListener('click', () => downloadSelected().catch((e) => setStatus(String(e.message || e), true)));
 
-$('mc-select').addEventListener('change', (e) => { mcIndex = Number(e.target.value) || 0; renderMcState(); });
-$('mc-toggle').addEventListener('click', () => mcCommand('toggle'));
-$('mc-rate-down').addEventListener('click', () => { const v = mcVideos[mcIndex]; if (v) mcCommand('rate', Math.max(0.1, Math.round(((v.rate || 1) - 0.1) * 10) / 10)); });
-$('mc-rate-up').addEventListener('click', () => { const v = mcVideos[mcIndex]; if (v) mcCommand('rate', Math.min(4, Math.round(((v.rate || 1) + 0.1) * 10) / 10)); });
-$('mc-mute').addEventListener('click', () => mcCommand('mute'));
-$('mc-loop').addEventListener('click', () => mcCommand('loop'));
-$('mc-pip').addEventListener('click', () => mcCommand('pip'));
-// 全屏不发命令：经消息转发的 requestFullscreen 没有用户激活、浏览器
-// 必拒。点了一律给说明，让用户去页面播放器里全屏。
-$('mc-fs').addEventListener('click', () => setStatus('全屏请在页面播放器里操作（浏览器不许扩展代劳）'));
-$('mc-snap').addEventListener('click', async () => { const ok = await mcCommand('snap'); if (ok) setStatus('已截图（看浏览器下载）'); });
-$('mc-seek').addEventListener('change', (e) => mcCommand('seek', Number(e.target.value)));
-$('mc-volume').addEventListener('input', (e) => mcCommand('volume', Number(e.target.value) / 100));
-
 refreshMedia();
-refreshMediaControl();
-setInterval(() => { if (!$('mc-card').hidden) refreshMediaControl(false); }, 1500);
 // 资源会随着来源页播放不断新增：没展开预览、没在合并时，轻量自动刷新。
 setInterval(() => { if (mediaExpanded === null && mediaBusy.size === 0) refreshMedia(); }, 4000);

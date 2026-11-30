@@ -129,7 +129,7 @@ async function renderTranslatePanel() {
     $('dir-from').checked = Boolean(t.directions && t.directions.fromTarget);
     $('chk-block').checked = Boolean(t.blockAbusive);
     $('sel-target').value = t.targetLang || 'zh-CN';
-    segWire('seg-engine', t.engine || 'google', async (v) => { await setSettings({ translate: { engine: v } }); setStatus(v === 'google' ? '翻译引擎切到 Google 免费，刷新网页生效' : '翻译引擎切到 AI 服务，刷新网页生效'); });
+    segWire('seg-engine', t.engine || 'google', async (v) => { await setSettings({ translate: { engine: v } }); setStatus(v === 'google' ? '翻译引擎切到免费引擎（Google/微软双通道），刷新网页生效' : '翻译引擎切到 AI 服务，刷新网页生效'); });
     segWire('seg-script', t.chineseScript || 'off', async (v) => { await setSettings({ translate: { chineseScript: v } }); setStatus('简繁设置改了，重新翻译后生效'); });
     segWire('seg-reply', t.replyLang || 'follow', async (v) => { await setSettings({ translate: { replyLang: v } }); setStatus('回复语言改了'); });
     // 只传变更的字段，mergeSettings 会深合并——展开渲染时捕获的旧 directions
@@ -166,7 +166,7 @@ function renderProviderList(settings) {
   if (!providers.length) {
     const p = document.createElement('p');
     p.className = 'hint';
-    p.textContent = '还没配 AI 服务。不配也能用 Google 免费引擎翻译；想用 AI 引擎翻译就配一个。';
+    p.textContent = '还没配 AI 服务。不配也能用免费引擎（Google/微软双通道）翻译；想用 AI 引擎翻译就配一个。';
     wrap.appendChild(p);
     return;
   }

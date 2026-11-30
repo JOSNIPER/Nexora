@@ -104,8 +104,8 @@ test('hls: merge follows master, fetches in order, reports progress', async () =
   assert.deepEqual(bytes, [9, 0x47, 1, 2, 0x47, 3, 4], 'blob = one init segment + all segments in order');
 });
 
-test('hls: encrypted playlist is rejected, fMP4 passes through with its init segment', async () => {
-  const enc = '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="k.key"\n#EXTINF:2.0,\ns0.ts\n';
+test('hls: SAMPLE-AES playlist is rejected, fMP4 passes through with its init segment', async () => {
+  const enc = '#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI="k.key"\n#EXTINF:2.0,\ns0.ts\n#EXT-X-ENDLIST\n';
   await assert.rejects(
     H.mergeHlsToMp4('https://x.com/e.m3u8', { fetchImpl: fakeFetch({ 'https://x.com/e.m3u8': enc }), muxjs: {} }),
     /加密/,
@@ -181,4 +181,48 @@ test('sniffer traps: codecs ext, query-hidden m3u8, .d.ts, script-loaded .ts (v0
   assert.equal(S.classifyResource('https://unpkg.com/@types/node/index.d.ts'), null);
   assert.equal(S.classifyResource('https://unpkg.com/lodash.ts', undefined, 'script'), null);
   assert.equal(S.classifyResource('https://cdn.x.com/hls/chunk.ts', undefined, 'fetch').kind, 'segment');
+});
+
+function muxFake() {
+  return { mp4: { Transmuxer: class {
+    on(ev, fn) { if (ev === 'data') this._d = fn; if (ev === 'done') this._done = fn; }
+    push(u8) { this._d && this._d({ initSegment: new Uint8Array(0), data: u8 }); }
+    flush() { this._done && this._done(); }
+  } } };
+}
+
+test('hls: variants carry resolution, variantUrl picks the requested rendition (v0.1.37)', async () => {
+  const master = ['#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=1280x720', 'mid.m3u8', '#EXT-X-STREAM-INF:BANDWIDTH=4200000,RESOLUTION=1920x1080', 'hi.m3u8'].join('\n');
+  const parsed = H.parsePlaylist(master, 'https://v.x.com/master.m3u8');
+  assert.equal(parsed.variants[0].height, 1080, 'variants sorted by bandwidth desc');
+  assert.match(H.variantLabel(parsed.variants[0]), /1080p · 4\.2Mbps/);
+  assert.equal(parsed.variants[1].height, 720);
+  const media = (tag) => ['#EXTM3U', '#EXT-X-TARGETDURATION:2', '#EXTINF:2,', `${tag}.ts`, '#EXT-X-ENDLIST'].join('\n');
+  const map = { 'https://v.x.com/master.m3u8': master, 'https://v.x.com/mid.m3u8': media('mid'), 'https://v.x.com/hi.m3u8': media('hi'), 'https://v.x.com/mid.ts': new Uint8Array([0x47, 1]), 'https://v.x.com/hi.ts': new Uint8Array([0x47, 2]) };
+  const ff = async (u) => {
+    const v = map[u];
+    if (v === undefined) return { ok: false, status: 404, text: async () => '' };
+    return { ok: true, text: async () => (typeof v === 'string' ? v : ''), arrayBuffer: async () => v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength) };
+  };
+  const out = await H.mergeHlsToMp4('https://v.x.com/master.m3u8', { fetchImpl: ff, muxjs: muxFake(), variantUrl: 'https://v.x.com/hi.m3u8' });
+  assert.deepEqual([...new Uint8Array(await out.blob.arrayBuffer())], [0x47, 2], 'picked the requested 1080p rendition');
+});
+
+test('hls: standard AES-128 segments are decrypted and merged (v0.1.37)', async () => {
+  const keyBytes = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+  const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'AES-CBC' }, false, ['encrypt']);
+  const plain = new Uint8Array(32).fill(0x47);
+  const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-CBC', iv: new Uint8Array(16) }, key, plain));
+  const list = ['#EXTM3U', '#EXT-X-KEY:METHOD=AES-128,URI="k.key"', '#EXTINF:2,', 'e0.ts', '#EXT-X-ENDLIST'].join('\n');
+  const map = { 'https://e.x.com/list.m3u8': list, 'https://e.x.com/k.key': keyBytes, 'https://e.x.com/e0.ts': cipher };
+  const ff = async (u) => {
+    const v = map[u];
+    if (v === undefined) return { ok: false, status: 404, text: async () => '' };
+    return { ok: true, text: async () => (typeof v === 'string' ? v : ''), arrayBuffer: async () => v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength) };
+  };
+  const parsed = H.parsePlaylist(list, 'https://e.x.com/list.m3u8');
+  assert.equal(parsed.encrypted, false, 'AES-128 with a plain key is supported now');
+  assert.equal(parsed.aesKey.uri, 'https://e.x.com/k.key');
+  const out = await H.mergeHlsToMp4('https://e.x.com/list.m3u8', { fetchImpl: ff, muxjs: muxFake() });
+  assert.deepEqual([...new Uint8Array(await out.blob.arrayBuffer())], [...plain], 'decrypted back to the original TS bytes');
 });

@@ -38,33 +38,8 @@
         <button class="mini" id="media-invert" type="button">反选</button>
         <button class="mini" id="media-download-sel" type="button">下载选中</button>
       </div>
-      <p class="hint">m3u8 点下载会在线合并成一个 MP4；加密与 DASH 列表暂不支持合并。列表只存内存，关浏览器即清；来源标签页关掉后，这页的控制与扫描就断了，重新从面板打开即可。</p>
-    </div>
-
-    <div class="card" id="mc-card" hidden>
-      <div class="card-head">
-        <h2>媒体控制</h2>
-        <select class="input mc-select" id="mc-select"></select>
-      </div>
-      <div class="mc-progress">
-        <input type="range" id="mc-seek" min="0" max="100" step="0.1" value="0">
-        <span class="mc-time" id="mc-time">00:00 / 00:00</span>
-      </div>
-      <div class="mc-btns">
-        <button class="mini" id="mc-toggle" type="button">播放</button>
-        <button class="mini" id="mc-rate-down" type="button">倍速−</button>
-        <span class="mc-rate" id="mc-rate">1.0x</span>
-        <button class="mini" id="mc-rate-up" type="button">倍速＋</button>
-        <button class="mini" id="mc-mute" type="button">静音</button>
-        <button class="mini" id="mc-loop" type="button">循环</button>
-        <button class="mini" id="mc-pip" type="button">画中画</button>
-        <button class="mini" id="mc-fs" type="button">全屏</button>
-        <button class="mini" id="mc-snap" type="button">截图</button>
-      </div>
-      <div class="mc-volume">
-        <span>音量</span>
-        <input type="range" id="mc-volume" min="0" max="100" step="1" value="100">
-      </div>
+      <p class="hint">m3u8 点下载会在线合并成一个 MP4（多档清晰度可选）；标准 AES-128 加密可解密合并，DRM 与 DASH 暂不支持。列表只存内存，关浏览器即清；来源标签页关掉后扫描就断了，重新从面板打开即可。</p>
+      <p class="hint" id="media-mse-hint" hidden>只捕捉到分段、没有完整文件：这个站多半用音视频分流（MSE / blob）播放。可以按分段分别下载音轨与视频轨，或回到页面用播放器自带的方式保存。</p>
     </div>
 
     <p class="status" id="status" role="status"></p>

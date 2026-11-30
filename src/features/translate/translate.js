@@ -82,11 +82,29 @@ export function detectUnitLang(text, langAttr = '', opts = {}) {
 }
 
 /**
+ * 非语言文本：用户名/句柄、相对时间戳、纯数字符号——它们不是任何语言，
+ * 送去翻译纯属浪费额度还会破坏可读性（alice_dev、2h、1h 被列表拆解成
+ * 独立单元后，因继承 <html lang> 落入兜底分支被误判语种、整串送译）。
+ * 方向判定之前先拦下，与 lang 属性无关。
+ */
+export function isNonLinguistic(text) {
+  const t = String(text || '').replace(/\[\[L\d+\]\]/g, ' ').trim();
+  if (!t) return true;
+  if (!/[\p{L}]/u.test(t)) return true; // 无字母：纯数字/符号
+  if (/^\d+\s*(s|sec|secs|m|min|mins|h|hr|hrs|d|w|秒|分|分钟|小时|小時|天|周|週|月|年)(前|ago)?$/i.test(t)) return true;
+  if (/^\d+\s*(days?|weeks?|months?|years?)\s+ago$/i.test(t)) return true;
+  if (/^@[\p{L}\p{N}_.-]+$/u.test(t)) return true; // @句柄
+  if (!/\s/.test(t) && /^[\p{L}\p{N}.-]*_[\p{L}\p{N}_.-]*$/u.test(t)) return true; // alice_dev 这类下划线标识
+  return false;
+}
+
+/**
  * 逐单元方向判定（flip-for-x 的双向开关）：外文单元在 toTarget 开时翻成
  * 目标语言；已是目标语言的单元在 fromTarget 开时翻成第二语言（英文，
  * 目标是英文时则为中文）。返回 { code, name }，不翻则 null。
  */
 export function unitTargetFor(text, langAttr, cfg = {}, opts = {}) {
+  if (isNonLinguistic(text)) return null;
   const targetCode = cfg.targetLang || 'zh-CN';
   const targetFam = LANG_FAMILY[targetCode] || 'zh';
   const lang = detectUnitLang(text, langAttr, opts);

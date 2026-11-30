@@ -159,7 +159,7 @@ test('translate: dropped final punctuation is restored (user-reported)', () => {
 test('manifest: floating window with Alt+N toggle, no side panel, version 0.1.25', async () => {
   const { readFile } = await import('node:fs/promises');
   const m = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
-  assert.equal(m.version, '0.1.36');
+  assert.equal(m.version, '0.1.37');
   assert.equal(m.side_panel, undefined);
   assert.ok(!m.permissions.includes('sidePanel'));
   assert.equal(m.action.default_popup, undefined);
@@ -288,4 +288,31 @@ test('zhconvert majority readings + google chunking (v0.1.36)', async () => {
   const parts = splitForGoogle(long);
   assert.ok(parts.length > 1 && parts.every((p) => p.length <= 800));
   assert.equal(parts.join(''), long);
+});
+
+test('usernames and timestamps are never sent for translation (v0.1.37)', async () => {
+  const tr = await import('../src/features/translate/translate.js');
+  const cfg = { targetLang: 'zh-CN', directions: { toTarget: true, fromTarget: false } };
+  for (const x of ['alice_dev', '2h', '1h', '3 分钟前', '@alice_dev', '2024', 'hello_world']) {
+    assert.equal(tr.unitTargetFor(x, 'en', cfg), null, x);
+  }
+  assert.ok(tr.unitTargetFor('This is a real comment', 'en', cfg), 'real prose still translates');
+});
+
+test('free engine: Google unreachable falls back to Microsoft, sticky afterwards (v0.1.37)', async () => {
+  const g = await import('../src/features/translate/google.js');
+  const ms = await import('../src/features/translate/microsoft.js');
+  assert.equal(ms.msTl('zh-CN'), 'zh-Hans');
+  assert.equal(ms.parseMsResponse([{ translations: [{ text: '你好' }] }]), '你好');
+  const seen = [];
+  const fakeFetch = async (url) => {
+    seen.push(url);
+    if (url.includes('googleapis')) throw new Error('unreachable');
+    if (url.includes('edge.microsoft.com')) return { ok: true, text: async () => 'jwt' };
+    return { ok: true, json: async () => [{ translations: [{ text: '微软译文' }] }] };
+  };
+  assert.equal(await g.freeTranslateText('Hello', 'zh-CN', fakeFetch), '微软译文');
+  seen.length = 0;
+  assert.equal(await g.freeTranslateText('Hello', 'zh-CN', fakeFetch), '微软译文');
+  assert.ok(!seen.some((u) => u.includes('googleapis')), 'sticky: working channel goes first');
 });

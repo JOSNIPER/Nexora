@@ -221,7 +221,7 @@
     var eng = await load('src/features/translate/translate.js');
     if (eng.effectiveEngine(settings) === 'google') {
       var gg = await load('src/features/translate/google.js');
-      translated = await gg.googleTranslateText(raw, outCode);
+      translated = await gg.freeTranslateText(raw, outCode);
     } else {
       var call = await pv.callWithFailover(settings, [
         { role: 'system', content: 'You are a translation engine. Translate the user text into ' + pv.languageName(outCode) + '. Output only the translation.' },
@@ -292,14 +292,6 @@
               });
             } catch (e) { /* 重建失败不阻塞清空 */ }
             return { ok: true, data: { cleared: true } };
-          }
-          case 'media-videos': {
-            var ctl = await load('src/features/video/control.js');
-            return { ok: true, data: { videos: ctl.listVideos(document) } };
-          }
-          case 'media-control': {
-            var ctl2 = await load('src/features/video/control.js');
-            return { ok: true, data: await ctl2.applyVideoCommand(document, message.payload || {}) };
           }
           default:
             return { ok: false, error: 'Unknown action: ' + message.action };

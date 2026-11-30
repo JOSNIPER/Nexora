@@ -44,11 +44,3 @@ body { font-size: 14px; line-height: 1.5; }
 .media-sel-note { font-size: 12px; color: #8a877e; flex: 1; }
 
 /* 媒体控制 */
-.mc-select { max-width: 220px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; font: inherit; font-size: 13px; background: #fff; color: var(--ink); }
-.mc-progress { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
-.mc-progress input[type="range"] { flex: 1; accent-color: var(--ink); }
-.mc-time { font-size: 12px; color: #55534c; flex: none; font-variant-numeric: tabular-nums; }
-.mc-btns { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.mc-rate { font-size: 12.5px; font-weight: 700; min-width: 34px; text-align: center; }
-.mc-volume { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12.5px; }
-.mc-volume input[type="range"] { flex: 1; accent-color: var(--ink); }

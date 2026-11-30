@@ -1,4 +1,7 @@
-// Google 免费翻译：公开 gtx 端点，无 Key（同 flip-for-x 的无 Key 兜底）。
+// 免费翻译双通道：Google gtx 端点与微软翻译（Edge 免 Key 通道）。
+// 国内网络里 translate.googleapis.com 常不可达、要等 15 秒超时才失败，
+// 新用户第一次点翻译就吃闭门羹。freeTranslateText 在两条通道间自动
+// 切换：先用上次成功的那条，失败立即换另一条，两条都挂才抛错。
 // 纯文本进、纯文本出：没有批量协议、没有头可回抄、没有标点漂移，是可靠性基线；
 // AI 供应商是可选的风格引擎。
 
@@ -65,6 +68,25 @@ const TOKEN_SPLIT = /(\[\[L\d+\]\])/;
  * 逐片翻译带令牌的单元文本：令牌不发给引擎，只翻令牌之间的文本，
  * 结果按原令牌形态拼回。纯空白/标点片段原样通过。
  */
+import { microsoftTranslateText } from './microsoft.js';
+
+let freeOrder = ['google', 'microsoft'];
+
+/** 免费双通道：粘性优先上次成功的通道，失败自动换另一条。 */
+export async function freeTranslateText(text, targetCode, fetchImpl, timeoutMs) {
+  let lastErr = null;
+  for (const ch of [...freeOrder]) {
+    try {
+      const out = ch === 'google'
+        ? await googleTranslateText(text, targetCode, fetchImpl, timeoutMs)
+        : await microsoftTranslateText(text, targetCode, fetchImpl, timeoutMs);
+      freeOrder = [ch, ...freeOrder.filter((x) => x !== ch)];
+      return out;
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error('免费翻译通道都不可用（Google 与微软都连不上）');
+}
+
 export async function googleTranslateUnit(tokenText, targetCode, fetchImpl, cache) {
   const out = [];
   for (const part of String(tokenText || '').split(TOKEN_SPLIT)) {
@@ -73,7 +95,7 @@ export async function googleTranslateUnit(tokenText, targetCode, fetchImpl, cach
     const key = `${targetCode}\u0001${part}`;
     let hit = cache && cache.get(key);
     if (!hit) {
-      hit = await googleTranslateText(part, targetCode, fetchImpl);
+      hit = await freeTranslateText(part, targetCode, fetchImpl);
       if (cache) { cache.set(key, hit); if (cache.size > 3000) cache.delete(cache.keys().next().value); }
     }
     out.push(hit);
