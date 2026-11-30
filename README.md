@@ -1,111 +1,111 @@
 # Nexora
 
-Nexora is a Chromium browser extension for translation and everyday page controls. It brings webpage translation, video speed controls, video frame capture, and element hiding into one floating panel.
+Nexora 是一款基于 Chromium 的浏览器扩展，将网页翻译、视频播放控制、视频帧截图和网页元素隐藏整合到一个悬浮面板中。
 
-Built with Manifest V3 and native JavaScript ES modules. No build step or runtime package dependencies are required.
+项目采用 Manifest V3 和原生 JavaScript ES Modules 开发，无需构建，也没有运行时第三方依赖。
 
-## Features
+## 功能
 
-| Feature | What it does |
+| 功能 | 说明 |
 | --- | --- |
-| **Webpage translation** | Translate page content in bilingual or replacement mode. Choose Google Translate or your own AI-compatible providers. |
-| **Automatic translation** | Enable translation per site. Newly added page content is translated as it appears; domains can also be excluded. |
-| **Translation controls** | Configure target language and translation direction, convert Simplified/Traditional Chinese locally, and translate text in editable fields from the context menu. |
-| **Video speed** | Adjust playback speed with keyboard shortcuts. The step size and keys are configurable. |
-| **Video snapshots** | Capture the current video frame as a PNG at the video's intrinsic resolution. |
-| **Element hiding** | Select an element on a page to hide it. Rules are stored locally and associated with the current domain. Optional preset rules are available. |
+| **网页翻译** | 支持双语对照和覆盖翻译，可使用 Google 翻译或自行配置兼容的 AI 服务。 |
+| **自动翻译** | 可按网站启用自动翻译，并持续处理动态加载的网页内容；也可以设置不参与自动翻译的域名。 |
+| **翻译设置** | 可配置目标语言和翻译方向，支持简体中文与繁体中文转换，也可以通过右键菜单翻译输入框中的文本。 |
+| **视频倍速** | 使用快捷键调整视频播放速度，支持自定义快捷键和调整步长。 |
+| **视频截图** | 将当前视频画面保存为 PNG 图片，截图分辨率与视频原始分辨率一致。 |
+| **元素隐藏** | 在网页中选择需要隐藏的元素，规则按域名保存在本地；同时支持启用或停用预设规则。 |
 
-### Translation engines
+### 翻译引擎
 
-- **Google** — free translation without an API key.
-- **AI providers** — configure compatible chat-completion services. Providers are tried in list order, with automatic fallback when a provider fails.
-- Translation supports bilingual and replacement display modes, configurable translation directions, and local Simplified/Traditional Chinese conversion.
-- Automatic translation observes page changes, including dynamically loaded content.
-- Open Shadow DOM roots are included where accessible.
+- **Google 翻译**：无需 API Key 即可使用。
+- **AI 服务**：支持配置兼容 Chat Completions 接口的服务。可以管理多个服务，并按配置顺序尝试；当前服务请求失败时会自动切换到下一个服务。
+- **翻译模式**：支持双语对照和覆盖翻译，可配置目标语言及翻译方向。
+- **动态内容**：自动翻译能够监听页面变化，处理后续加载或新增的内容。
+- **Shadow DOM**：在可访问的情况下支持开放式 Shadow DOM。
 
-AI translation sends the text being translated to the selected provider. Do not submit sensitive content unless you are comfortable sharing it with that provider.
+使用 AI 翻译时，待翻译文本会发送给所选 AI 服务提供商。请勿提交不适合向第三方服务披露的敏感内容。
 
-### Controls
+### 默认快捷键
 
-| Action | Default |
+| 操作 | 默认快捷键 |
 | --- | --- |
-| Open or close the Nexora floating panel | `Alt + N` |
-| Toggle translation for the current site | `Alt + F` |
-| Decrease video speed | `A` |
-| Increase video speed | `D` |
-| Toggle between 1× and the previous speed | `S` |
+| 打开或关闭 Nexora 悬浮面板 | `Alt + N` |
+| 开启或关闭当前网站的翻译 | `Alt + F` |
+| 降低视频播放速度 | `A` |
+| 提高视频播放速度 | `D` |
+| 在 1 倍速与上一次使用的速度之间切换 | `S` |
 
-Video keys can be changed in Settings. The site-translation shortcut can also be customized. Browser or operating-system shortcuts may take precedence.
+视频控制快捷键可在设置中修改，当前网站翻译快捷键也支持自定义。浏览器或操作系统已有的快捷键可能与扩展快捷键冲突。
 
-## Installation
+## 安装
 
-Nexora requires Chrome 116 or later, or a Chromium-based browser with Manifest V3 support, such as Microsoft Edge.
+Nexora 需要 Chrome 116 或更高版本，也支持 Microsoft Edge 等兼容 Manifest V3 的 Chromium 内核浏览器。
 
-1. Download or clone this repository.
-2. Open `chrome://extensions/` (or `edge://extensions/` in Edge).
-3. Enable **Developer mode**.
-4. Select **Load unpacked** and choose the repository directory.
-5. Click the Nexora toolbar icon to open the floating panel.
+1. 下载或克隆本仓库。
+2. 打开 `chrome://extensions/`（Edge 用户打开 `edge://extensions/`）。
+3. 开启页面右上角的**开发者模式**。
+4. 点击**加载已解压的扩展程序**，选择仓库目录。
+5. 点击浏览器工具栏中的 Nexora 图标，打开悬浮面板。
 
-No build or dependency-installation step is needed.
+无需执行构建或安装依赖等额外步骤。
 
-## Configuration
+## 设置
 
-Open **Settings** from the Nexora panel to:
+在 Nexora 悬浮面板中打开**设置**，可以：
 
-- Add, edit, remove, reorder, and test AI translation providers.
-- Set the target language and translation display mode.
-- Customize the site-translation shortcut and video-control keys.
-- Enable or disable preset element-hiding rules.
-- Review or clear saved element-hiding rules.
+- 添加、编辑、删除、排序和测试 AI 翻译服务。
+- 设置目标语言与翻译显示模式。
+- 自定义当前网站翻译快捷键和视频控制快捷键。
+- 启用或停用预设的元素隐藏规则。
+- 查看或清除已保存的元素隐藏规则。
 
-Google translation works without configuring an AI provider. AI translation requires at least one working provider.
+Google 翻译无需额外配置。使用 AI 翻译则至少需要配置一个可用的 AI 服务。
 
-## Development
+## 开发
 
-The extension uses native JavaScript ES modules and has no runtime dependencies. Node.js is only needed to run the test suite.
+项目使用原生 JavaScript ES Modules，不包含运行时依赖。只有运行测试时才需要安装 Node.js。
 
-Run all tests:
+运行全部测试：
 
 ```bash
 node --test tests/*.test.mjs
 ```
 
-### Project structure
+### 项目结构
 
 ```text
 .
-├── _locales/          # Chinese and English extension strings
-├── assets/            # Icons and logo
-├── docs/              # Design and licensing documentation
+├── _locales/          # 中文和英文界面文案
+├── assets/            # 图标与 Logo
+├── docs/              # 设计文档与许可证审查
 ├── src/
-│   ├── background.js  # MV3 service worker, message routing and window controls
-│   ├── content/       # Page integration and action handling
-│   ├── core/          # Settings and shared logic
+│   ├── background.js  # MV3 Service Worker、消息路由与窗口控制
+│   ├── content/       # 网页集成与功能调用
+│   ├── core/          # 设置管理与通用逻辑
 │   ├── features/
-│   │   ├── hider/     # Element selection and hiding rules
-│   │   ├── translate/ # Translation engines and rendering
-│   │   └── video/     # Playback speed and frame capture
-│   └── ui/            # Floating panel and settings page
-└── tests/             # Node.js test suite
+│   │   ├── hider/     # 网页元素选择与隐藏规则
+│   │   ├── translate/ # 翻译引擎与页面渲染
+│   │   └── video/     # 视频倍速与画面截图
+│   └── ui/            # 悬浮面板与设置页面
+└── tests/             # Node.js 测试
 ```
 
-### Architecture
+### 实现架构
 
-- The background service worker handles extension messages, settings storage, context menus, keyboard commands, and floating-window state.
-- The content script bridges page actions to isolated feature modules. Feature modules are loaded from the extension package as needed.
-- Settings are stored with `chrome.storage.local`. The floating panel's active window ID uses session storage.
-- The extension requests access to HTTP and HTTPS pages so its page-level features can run across websites.
+- **后台服务**：负责扩展消息处理、设置存储、右键菜单、快捷键、悬浮窗口状态等。
+- **内容脚本**：连接网页与各项功能模块，按需加载扩展内部的功能代码。
+- **本地存储**：扩展设置保存在 `chrome.storage.local` 中；悬浮面板的活动窗口 ID 使用会话存储。
+- **网页访问权限**：扩展需要 HTTP 和 HTTPS 网站的访问权限，以便在不同网站中运行网页相关功能。
 
-## Privacy
+## 隐私说明
 
-- Nexora does not operate a project-owned backend.
-- Extension settings and configured API keys are stored locally in the browser.
-- When AI translation is used, the selected provider receives the text submitted for translation. Google translation requests are sent to Google's translation service.
-- The extension requests HTTP/HTTPS host access because its page-level features are designed to work across websites.
+- Nexora 不运营项目自有后端服务。
+- 扩展设置和已配置的 API Key 保存在浏览器本地。
+- 使用 AI 翻译时，待翻译文本会发送给所选服务提供商；使用 Google 翻译时，请求会发送至 Google 的翻译服务。
+- 扩展申请 HTTP/HTTPS 网站访问权限，是为了让网页功能能够在不同网站中正常运行。
 
-## License
+## 许可证
 
-Nexora is released under the [MIT License](LICENSE).
+Nexora 使用 [MIT License](LICENSE) 开源。
 
-The translation engine adapts architectural ideas and prompt patterns from [Flip for X](https://github.com/alchaincyf/flip-for-x), which is MIT-licensed. See [docs/LICENSE_AUDIT.md](docs/LICENSE_AUDIT.md) for the third-party license review and attribution details.
+翻译引擎在架构设计和提示词模式方面参考了采用 MIT 许可证的 [Flip for X](https://github.com/alchaincyf/flip-for-x)。第三方许可证审查及归属说明见 [docs/LICENSE_AUDIT.md](docs/LICENSE_AUDIT.md)。
