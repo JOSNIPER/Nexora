@@ -1,45 +1,114 @@
 # Nexora
 
-Chromium Manifest V3 浏览器扩展：网页翻译、视频倍速与帧截图、元素隐藏、媒体嗅探。面向 Chrome / Edge，无构建步骤，原生 JavaScript ES 模块，全部功能常开（没有功能开关）。
+Nexora is a Chromium browser extension for translation and everyday page controls. It brings webpage translation, video speed controls, frame capture, element hiding, and media-resource detection into one floating panel.
 
-## 功能
+Built with Manifest V3 and native JavaScript ES modules. No build step or runtime package dependencies are required.
 
-- 网页翻译：块级单元翻译，对照 / 覆盖两种模式。引擎二选一——Google 免费翻译（无 Key，默认）或自配的 AI 供应商链（按顺序故障顶替，每家可单独测试连接）。逐单元方向判定（外文→目标语言 / 目标语言→外文），简繁之间走本地转换不调模型；可屏蔽谩骂内容（仅 AI 引擎）；有不翻译名单与本站自动翻译（新内容自动翻）；可穿透开放的 Shadow DOM，Reddit 等组件化站点的正文也能翻；Alt+自定义键开关本站翻译；输入框可右键翻译。
-- 视频倍速：A 减速、D 加速、S 在 1.0 与上次速度间切换（每步 0.1），键位可在设置页改。
-- 视频帧截图：播放器上注入截图按钮；按视频原始分辨率（`videoWidth` × `videoHeight`）存 PNG，受跨域 / DRM 限制时明确报错。
-- 元素隐藏：点选隐藏，规则按域名存在本机；设置页可开通用预设规则、可查看与清空全部规则。
-- 媒体嗅探：统计当前页的视频 / 音频 / 流媒体资源数量（面板顶部计数，不提供下载）；不处理 DRM 或其他受保护内容。
+## Features
 
-面板是独立悬浮窗（单页布局）：点工具栏图标或按 Alt+N 开关，位置与大小会记住，重开回到原处。
+| Feature | What it does |
+| --- | --- |
+| **Webpage translation** | Translate page content in bilingual or replacement mode. Choose Google Translate or your own AI-compatible providers. |
+| **Automatic translation** | Enable translation per site. Newly added page content is translated as it appears; domains can also be excluded. |
+| **Translation controls** | Configure target language and translation direction, convert Simplified/Traditional Chinese locally, and translate text in editable fields from the context menu. |
+| **Video speed** | Adjust playback speed with keyboard shortcuts. The step size and keys are configurable. |
+| **Video snapshots** | Capture the current video frame as a PNG at the video's intrinsic resolution. |
+| **Element hiding** | Select an element on a page to hide it. Rules are stored locally and associated with the current domain. Optional preset rules are available. |
+| **Media detection** | Detect supported audio, video, and streaming resource URLs from page elements, browser performance entries, and network requests. The panel displays a count only; it does not download media. |
 
-## 开发与加载
+### Translation engines
 
-要求：Chrome 或 Edge（支持 Manifest V3）；Node.js 仅用于运行测试，无运行时依赖。
+- **Google** — free translation without an API key.
+- **AI providers** — configure compatible chat-completion services. Providers are tried in list order, with automatic fallback when a provider fails.
+- Translation supports bilingual and replacement display modes, configurable translation directions, and local Simplified/Traditional Chinese conversion.
+- Automatic translation observes page changes, including dynamically loaded content.
+- Open Shadow DOM roots are included where accessible.
+
+AI translation sends the text being translated to the selected provider. Do not submit sensitive content unless you are comfortable sharing it with that provider.
+
+### Controls
+
+| Action | Default |
+| --- | --- |
+| Open or close the Nexora floating panel | `Alt + N` |
+| Toggle translation for the current site | `Alt + F` |
+| Decrease video speed | `A` |
+| Increase video speed | `D` |
+| Toggle between 1× and the previous speed | `S` |
+
+Video keys can be changed in Settings. The site-translation shortcut can also be customized. Browser or operating-system shortcuts may take precedence.
+
+## Installation
+
+Nexora requires Chrome 116 or later, or a Chromium-based browser with Manifest V3 support, such as Microsoft Edge.
+
+1. Download or clone this repository.
+2. Open `chrome://extensions/` (or `edge://extensions/` in Edge).
+3. Enable **Developer mode**.
+4. Select **Load unpacked** and choose the repository directory.
+5. Click the Nexora toolbar icon to open the floating panel.
+
+No build or dependency-installation step is needed.
+
+## Configuration
+
+Open **Settings** from the Nexora panel to:
+
+- Add, edit, remove, reorder, and test AI translation providers.
+- Set the target language and translation display mode.
+- Customize the site-translation shortcut and video-control keys.
+- Enable or disable preset element-hiding rules.
+- Review or clear saved element-hiding rules.
+
+Google translation works without configuring an AI provider. AI translation requires at least one working provider.
+
+## Development
+
+The extension uses native JavaScript ES modules and has no runtime dependencies. Node.js is only needed to run the test suite.
+
+Run all tests:
 
 ```bash
 node --test tests/*.test.mjs
 ```
 
-本地加载：
+### Project structure
 
-1. 打开 `chrome://extensions/`（Edge 为 `edge://extensions/`）。
-2. 开启「开发者模式」。
-3. 点击「加载已解压的扩展程序」，选择本仓库根目录。
-4. （可选）在扩展的「选项」页配置 AI 供应商与 API Key；不配也能用 Google 免费引擎翻译。
+```text
+.
+├── _locales/          # Chinese and English extension strings
+├── assets/            # Icons and logo
+├── docs/              # Design and licensing documentation
+├── src/
+│   ├── background.js  # MV3 service worker, message routing and window controls
+│   ├── content/       # Page integration and action handling
+│   ├── core/          # Settings and shared logic
+│   ├── features/
+│   │   ├── hider/     # Element selection and hiding rules
+│   │   ├── media/     # Media-resource detection
+│   │   ├── translate/ # Translation engines and rendering
+│   │   └── video/     # Playback speed and frame capture
+│   └── ui/            # Floating panel and settings page
+└── tests/             # Node.js test suite
+```
 
-## 技术介绍
+### Architecture
 
-- Manifest V3，`background` 为 `type: module` 的 Service Worker，负责消息路由、设置存取、媒体计数、悬浮窗与右键菜单。
-- Content Script 入口为无静态 `import` 的单文件，通过 `chrome.runtime.getURL()` + 动态 `import()` 加载扩展内模块，模块路径声明在 `web_accessible_resources` 中。
-- 翻译渲染：对照模式把译文作为块级子元素放进原文元素内部——不复制原文的边框、背景等外观，也不成为宿主 flex/grid 布局里的新成员；覆盖模式用克隆顶替原文并隐藏原文。关掉翻译时精确恢复原 DOM（含原 inline 样式），不留残迹。
-- 权限：`storage`、`activeTab`、`scripting`、`contextMenus`、`webRequest`，加 `http://*/*`、`https://*/*` 站点权限（内容脚本与网络层媒体捕获需要）。
-- 设置保存在本机 `chrome.storage.local`；API Key 只存本机，不经过任何服务器。
-- 国际化：`_locales/zh_CN` 与 `_locales/en`（扩展名与描述）。
-- 模块隔离：每项功能独立目录，初始化与消息处理均包裹 `try/catch`，单个模块异常不影响其他功能。
+- The background service worker handles extension messages, settings storage, context menus, keyboard commands, floating-window state, and network-level media detection.
+- The content script bridges page actions to isolated feature modules. Feature modules are loaded from the extension package as needed.
+- Settings are stored with `chrome.storage.local`. The floating panel's active window ID uses session storage.
+- The extension requests access to HTTP and HTTPS pages for content-script injection and media-resource detection.
 
-## 参考项目与许可证
+## Privacy
 
-- 翻译引擎的架构（块级单元、[[L]] 令牌、@@ 批量协议、骨架缓存）与批量提示词改编自 Flip for X（MIT），详见 [docs/LICENSE_AUDIT.md](docs/LICENSE_AUDIT.md)。
-- Immersive Translate、Cat Catch（猫抓）仅作功能研究，未复用代码。
+- Nexora does not operate a project-owned backend.
+- Extension settings and configured API keys are stored locally in the browser.
+- When AI translation is used, the selected provider receives the text submitted for translation. Google translation requests are sent to Google's translation service.
+- Media detection identifies resource URLs; the current interface does not provide media downloads.
+- The extension requests broad HTTP/HTTPS host access because its page-level features are designed to work across websites.
 
-本项目许可证：MIT，见 [LICENSE](LICENSE)。
+## License
+
+Nexora is released under the [MIT License](LICENSE).
+
+The translation engine adapts architectural ideas and prompt patterns from [Flip for X](https://github.com/alchaincyf/flip-for-x), which is MIT-licensed. See [docs/LICENSE_AUDIT.md](docs/LICENSE_AUDIT.md) for the third-party license review and attribution details.
