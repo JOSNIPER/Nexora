@@ -1,6 +1,6 @@
 # Nexora
 
-Nexora is a Chromium browser extension for translation and everyday page controls. It brings webpage translation, video speed controls, frame capture, element hiding, and media-resource detection into one floating panel.
+Nexora is a Chromium browser extension for translation and everyday page controls. It brings webpage translation, video speed controls, video frame capture, and element hiding into one floating panel.
 
 Built with Manifest V3 and native JavaScript ES modules. No build step or runtime package dependencies are required.
 
@@ -14,7 +14,6 @@ Built with Manifest V3 and native JavaScript ES modules. No build step or runtim
 | **Video speed** | Adjust playback speed with keyboard shortcuts. The step size and keys are configurable. |
 | **Video snapshots** | Capture the current video frame as a PNG at the video's intrinsic resolution. |
 | **Element hiding** | Select an element on a page to hide it. Rules are stored locally and associated with the current domain. Optional preset rules are available. |
-| **Media detection** | Detect supported audio, video, and streaming resource URLs from page elements, browser performance entries, and network requests. The panel displays a count only; it does not download media. |
 
 ### Translation engines
 
@@ -85,7 +84,6 @@ node --test tests/*.test.mjs
 │   ├── core/          # Settings and shared logic
 │   ├── features/
 │   │   ├── hider/     # Element selection and hiding rules
-│   │   ├── media/     # Media-resource detection
 │   │   ├── translate/ # Translation engines and rendering
 │   │   └── video/     # Playback speed and frame capture
 │   └── ui/            # Floating panel and settings page
@@ -94,18 +92,17 @@ node --test tests/*.test.mjs
 
 ### Architecture
 
-- The background service worker handles extension messages, settings storage, context menus, keyboard commands, floating-window state, and network-level media detection.
+- The background service worker handles extension messages, settings storage, context menus, keyboard commands, and floating-window state.
 - The content script bridges page actions to isolated feature modules. Feature modules are loaded from the extension package as needed.
 - Settings are stored with `chrome.storage.local`. The floating panel's active window ID uses session storage.
-- The extension requests access to HTTP and HTTPS pages for content-script injection and media-resource detection.
+- The extension requests access to HTTP and HTTPS pages so its page-level features can run across websites.
 
 ## Privacy
 
 - Nexora does not operate a project-owned backend.
 - Extension settings and configured API keys are stored locally in the browser.
 - When AI translation is used, the selected provider receives the text submitted for translation. Google translation requests are sent to Google's translation service.
-- Media detection identifies resource URLs; the current interface does not provide media downloads.
-- The extension requests broad HTTP/HTTPS host access because its page-level features are designed to work across websites.
+- The extension requests HTTP/HTTPS host access because its page-level features are designed to work across websites.
 
 ## License
 
