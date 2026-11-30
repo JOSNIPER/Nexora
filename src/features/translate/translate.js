@@ -181,16 +181,33 @@ function textBearingEl(el) {
   return el;
 }
 
-/** el 处或向上最近的不透明背景；都没有则页面默认白。 */
-function effectiveBackground(el) {
+/** el 的有效背景：从 el 起逐层向上做 alpha 合成，直到不透明为止。
+ * 旧实现把「第一个 alpha>0 的背景」当底色：深色页面上常有半透明白色
+ * 悬浮层（rgba(255,255,255,.03) 之类），被误判成白底 → 译文被改成深色
+ * → 在真正的黑底上融进背景（X 深色模式实报，此前修过又复发即此故）。
+ * 现在半透明层只按其 alpha 与下层合成，合不透就压到白色画布上。 */
+export function effectiveBackground(el) {
+  let acc = null; // 已合成的上层 [r,g,b,a]
   for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
-    try {
-      const bg = getComputedStyle(n).backgroundColor;
-      const parsed = parseColor(bg);
-      if (parsed && parsed[3] > 0) return bg;
-    } catch { /* 继续向上 */ }
+    let parsed = null;
+    try { parsed = parseColor(getComputedStyle(n).backgroundColor); } catch { /* 继续向上 */ }
+    if (!parsed || parsed[3] <= 0) continue;
+    if (!acc) acc = parsed;
+    else {
+      const topA = acc[3];
+      const botA = parsed[3] * (1 - topA);
+      const a = topA + botA;
+      if (a <= 0) continue;
+      acc = [0, 1, 2].map((i) => (acc[i] * topA + parsed[i] * botA) / a).concat([a]);
+    }
+    if (acc[3] >= 0.98) break;
   }
-  return 'rgb(255, 255, 255)';
+  if (!acc) return 'rgb(255, 255, 255)';
+  if (acc[3] < 1) {
+    const a = acc[3];
+    acc = [0, 1, 2].map((i) => acc[i] * a + 255 * (1 - a)).concat([1]);
+  }
+  return `rgb(${Math.round(acc[0])}, ${Math.round(acc[1])}, ${Math.round(acc[2])})`;
 }
 
 // ---------- 单元收集 ----------
@@ -272,20 +289,70 @@ function collectFromRoot(root, units, seen) {
     const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
     return norm(host.textContent) === norm(el.textContent);
   };
+  // 标题本体在链接里的放宽判定（BBC 卡片实测结构：h3 > a > span >
+  // p.PromoHeadline——标题 p 被交互宿主守卫误杀、h3 又因「外层让内层」
+  // 把位置让给它，结果整排头条全漏）。满足其一即按标题收：
+  // ①链接身处标题元素（h1–h6）之内——导航链接不会长在标题里；
+  // ②块文本占链接全部文本八成以上——链接只裹着它加图标/徽章/时长。
+  const isHeadlineInLink = (el, host) => {
+    if (host.closest('h1, h2, h3, h4, h5, h6')) return true;
+    const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+    const hostText = norm(host.textContent);
+    if (!hostText) return false;
+    return norm(el.textContent).length / hostText.length >= 0.8;
+  };
+  // 卡片链接：链接里住着标题（h1–h6）时，整条链接是内容卡片而非导航
+  // （bbc.com 实测：a 包住整个文本区，h2 标题与摘要 p 都在链接里——
+  // 标题占链接文本不到八成、链接也不在标题内，前两条判定都救不了）。
+  // 标题本体、以及同卡片里的块元素（摘要）都按正文收。
+  const isCardLink = (el, host) => {
+    if (host.tagName !== 'A' && host.getAttribute('role') !== 'link') return false;
+    if (/^H[1-6]$/.test(el.tagName)) {
+      // 标题本体被收的前提是链接里还有块级正文（摘要 p 等）——真是
+      // 内容卡片；只有标题+行内计数（如「标题 + 12 comments」）的
+      // 混合链接按导航处理，不收（既有回归用例的口径）。
+      return Boolean(host.querySelector('p, li, ul, ol, blockquote, figure, figcaption, table'));
+    }
+    return Boolean(host.querySelector('h1, h2, h3, h4, h5, h6'));
+  };
   root.querySelectorAll(BLOCK_SELECTOR).forEach((el) => {
     const host = el.closest('a, button, [role="button"], [role="link"]');
-    if (host && !isWrappedTitle(el, host)) return;
+    // 带显式正文标记的元素（X 的 tweetText）即使嵌在可点击的引用卡
+    // （div[role=link]）里也是正文，不能被交互宿主守卫误杀——引用推文
+    // 整段不译就是这么来的。语义标签仍受守卫（标题走 isWrappedTitle）。
+    const explicitContent = el.matches('[data-testid="tweetText"], [data-testid="twitter-article-title"]');
+    if (host && !explicitContent && !isWrappedTitle(el, host) && !isHeadlineInLink(el, host) && !isCardLink(el, host)) return;
     if (el.querySelector(BLOCK_SELECTOR)) return; // 外层胜出
     push(el, 'block');
   });
-  // 叶子块：只有行内内容的 div/span（X 趋势行、卡片、无语义段落的站点）。
-  root.querySelectorAll('div, span').forEach((el) => {
+  // 叶子块：只有行内内容的 div/span（X 趋势行、卡片、无语义段落的站点），
+  // 以及自带文本的自定义元素——YouTube 评论正文就是
+  // <yt-formatted-string> 里的直属文本，它外面的 div 没有直属文本节点，
+  // 只查 div/span 会把整片评论区漏掉（用户实报 1.9 万条评论全不译）。
+  // 带 shadowRoot 的宿主跳过：其内容在 shadow 树里单独收集。
+  const leafCandidates = new Set(root.querySelectorAll('div, span'));
+  root.querySelectorAll('*').forEach((el) => { if (el.tagName.includes('-')) leafCandidates.add(el); });
+  leafCandidates.forEach((el) => {
     if (seen.has(el) || isExcluded(el)) return;
+    if (el.shadowRoot) return;
+    // 自定义元素是某个 <a> 的全部内容时让路给链接通道：标题链接要以
+    // 链接本体为行内单元（保住链接语义），不能让内层元素抢走。
+    if (el.tagName.includes('-')) {
+      const host = el.closest('a');
+      const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+      if (host && norm(host.textContent) === norm(el.textContent)) return;
+    }
     // 块祖先在本作用域内才让路：整页收集时块里的 span 是块的一部分；
     // 但作用域本身就是那个被拒的块时（见 collectUnitsIn），它内部的
-    // span 正是来补位的，不能再让路给它。
+    // span 正是来补位的，不能再让路给它。例外：块祖先是 <li> 且叶子
+    // 身处链接/按钮里时（BBC「最热榜」li > button > span 标题）——这种
+    // li 含块子元素、永远成不了单元也不会被拆解，叶子再让路就整条漏掉；
+    // 放行后走下面的交互容器行内层，不克隆、不动布局。
     const blockAnc = el.closest(BLOCK_SELECTOR);
-    if (blockAnc && blockAnc !== root && root.contains(blockAnc)) return;
+    if (blockAnc && blockAnc !== root && root.contains(blockAnc)) {
+      const inInteractive = el.closest('a, button, [role="button"], [role="link"]');
+      if (!(blockAnc.tagName === 'LI' && inInteractive)) return;
+    }
     if (el.children.length && hasBlockChild(el)) return;
     const text = (el.textContent || '').trim();
     if (text.length < 2 || text.length > 500) return;
@@ -462,6 +529,10 @@ export function renderBlockUnit(unit, translated) {
   const el = unit.el;
   processedEls.add(el);
   if (typeof unit.text === 'string') processedText.set(el, skeletonKey(unit.text));
+  // 幂等：同一元素被两遍重复渲染（卡死遍迟到结果与补遍相撞）时，
+  // 先摘掉旧克隆再放新的，页面上永远只有一个译文克隆。
+  const prev = el.nextElementSibling;
+  if (prev && prev.hasAttribute && prev.hasAttribute('data-nexora-tr')) prev.remove();
   // 覆盖：克隆顶替原文的位置、原文隐藏，布局里始终只有一个元素。
   const out = document.createElement(el.tagName);
   out.setAttribute('data-nexora-tr', '');
@@ -767,7 +838,7 @@ async function translatePageInner(settings, doc = (typeof document !== 'undefine
 // 当前屏幕，MutationObserver 把后续变化（无限滚动、SPA 换页、懒加载评论）
 // 走增量路径，只碰没翻过的元素。
 
-const autoState = { on: false, observer: null, timer: null, running: false };
+const autoState = { on: false, observer: null, timer: null, running: false, runningSince: 0 };
 // 开关代次：每次关掉自动翻译 +1。在途/排队的自动遍靠它认出自己已作废。
 let autoEpoch = 0;
 
@@ -812,16 +883,27 @@ export function expandTruncatedPosts(doc = document) {
 }
 
 function scheduleAutoPass(settings, doc) {
-  if (!autoState.on || autoState.running || autoState.timer) return;
+  if (!autoState.on) return;
+  // 看门狗：某一遍卡死超过 120 秒（请求层已有超时，这里是最后防线），
+  // 强制清掉运行标志让后续遍能进来——否则标志永远占着，整页再也不翻，
+  // 且不留任何报错。卡死遍迟到的结果由 epoch 与渲染幂等兜底。
+  if (autoState.running && autoState.runningSince && Date.now() - autoState.runningSince > 120000) {
+    console.warn('[Nexora] auto translate pass watchdog: forcing reset of a stuck pass');
+    autoState.running = false;
+    autoState.runningSince = 0;
+  }
+  if (autoState.running || autoState.timer) return;
   autoState.timer = setTimeout(async () => {
     autoState.timer = null;
     if (!autoState.on || autoState.running) return;
     observeAllRoots(doc); // 新挂载的组件可能带来新的 shadow 树
     expandTruncatedPosts(doc); // 先展开新出现的截断帖，再翻
     autoState.running = true;
+    autoState.runningSince = Date.now();
     try { await translatePage(settings, doc, { incremental: true, autoPass: true }); }
     catch (e) { console.warn('[Nexora] auto translate pass failed', e); }
     autoState.running = false;
+    autoState.runningSince = 0;
     scheduleAutoPass(settings, doc); // 本遍期间来的变化再补一遍
   }, 800);
 }
@@ -854,6 +936,10 @@ export async function startAutoTranslate(settings, doc = (typeof document !== 'u
 export function stopAutoTranslate(doc = (typeof document !== 'undefined' ? document : null)) {
   autoState.on = false;
   autoEpoch += 1; // 在途/排队的自动遍就此作废，结果不再落地
+  // 运行标志一并清掉：在途遍的迟到回调只会把它再置一次 false，无副作用；
+  // 不清的话，重启自动翻译后新会话的增量遍会被旧标志堵住。
+  autoState.running = false;
+  autoState.runningSince = 0;
   if (autoState.observer) { try { autoState.observer.disconnect(); } catch { /* ignore */ } autoState.observer = null; }
   observedRoots = new WeakSet();
   if (autoState.timer) { clearTimeout(autoState.timer); autoState.timer = null; }

@@ -99,9 +99,17 @@ export function isButtonWorthy(video) {
   const w = video.clientWidth || 0;
   const h = video.clientHeight || 0;
   if (w < 2 || h < 2) return false; // 没在页面上渲染出来的视频
+  // 实时流不是可截帧的视频内容：摄像头/屏幕共享/WebRTC 实时视图（如应用
+  // 内的代理浏览画面）走 srcObject，永不挂按钮（muse.ai 实报）。
+  try { if (video.srcObject) return false; } catch { /* ignore */ }
   if (video.closest('.html5-video-player, .bpx-player-primary-area, .bilibili-player, [class*="bpx-player"]')) return true;
   if (video.muted && video.loop && !video.controls) return false; // 动图/氛围背景
   if (video.controls) return true;
+  // 无控制条的通用路径再加一道：必须是有限时长的点播媒体。直播流
+  // （duration=Infinity）与元数据未到（NaN）的都不挂；元数据到达后
+  // initPlayerButtons 会靠 loadedmetadata 再扫一遍补上。
+  const d = video.duration;
+  if (typeof d !== 'number' || !Number.isFinite(d) || d <= 0) return false;
   return w >= 320 && h >= 180;
 }
 
@@ -157,12 +165,16 @@ export function initPlayerButtons() {
   };
   scan();
   let pending = false;
+  const scheduleScan = () => {
+    if (pending) return; pending = true;
+    setTimeout(() => { pending = false; scan(); }, 800);
+  };
   try {
-    const mo = new MutationObserver(() => {
-      if (pending) return; pending = true;
-      setTimeout(() => { pending = false; scan(); }, 800);
-    });
+    const mo = new MutationObserver(scheduleScan);
     mo.observe(document.documentElement, { childList: true, subtree: true });
   } catch { /* ignore */ }
+  // 元数据到达不产生 DOM 变更，但 duration 这时才可知：补一遍扫描，
+  // 免得按钮要等页面别处有动静才出现。
+  try { document.addEventListener('loadedmetadata', scheduleScan, true); } catch { /* ignore */ }
   return { scan };
 }

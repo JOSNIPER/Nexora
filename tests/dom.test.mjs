@@ -11,7 +11,7 @@ globalThis.document = dom.window.document;
 globalThis.getComputedStyle = dom.window.getComputedStyle;
 globalThis.NodeFilter = dom.window.NodeFilter;
 
-const { collectUnits, extractUnit, renderInlineUnit, renderBlockUnit, restorePage, isVisuallyHidden, allRoots, translatePage } =
+const { collectUnits, collectUnitsIn, extractUnit, renderInlineUnit, renderBlockUnit, restorePage, isVisuallyHidden, allRoots, translatePage } =
   await import('../src/features/translate/translate.js');
 
 function fixture(html) {
@@ -372,4 +372,89 @@ test('dom: one-word foreign comment translates via the decomposition leniency', 
   const r = await translatePage(googleSettings, doc);
   assert.equal(r.translated, 1, 'Congratulations! must not be vetoed by the zh-CN page lang');
   restorePage(doc);
+});
+
+test('dom: effectiveBackground composites translucent overlays instead of mistaking them for the base', async () => {
+  const { effectiveBackground, readableColor } = await import('../src/features/translate/translate.js');
+  const doc = fixture(`
+    <div style="background-color:#000">
+      <div style="background-color:rgba(255,255,255,0.04)">
+        <p id="tgt">Some English text on a dark page under a translucent white tint.</p>
+      </div>
+    </div>`);
+  const bg = effectiveBackground(doc.getElementById('tgt'));
+  const [r, g, b] = bg.match(/\d+/g).map(Number);
+  assert.ok(r < 40 && g < 40 && b < 40, `translucent white over black must stay near-black, got ${bg}`);
+  // 近白前景在这种背景上必须原样保留，绝不能被改成深色（X 深色模式融字根源）。
+  assert.equal(readableColor('rgb(231, 233, 234)', bg), 'rgb(231, 233, 234)');
+});
+
+test('dom: YouTube comment text in a custom element is collected (not just div/span)', () => {
+  const doc = fixture(`
+    <div class="comment-renderer"><div class="comment-body"><yt-formatted-string class="content-text">A car that doubles as a smart home, a spa, and a fridge is something I never knew I needed until now.</yt-formatted-string></div></div>
+    <div class="comment-renderer"><div class="comment-body"><yt-formatted-string class="content-text">Never been so overwhelmingly impressed by a car before, the attention to detail is on another level entirely.</yt-formatted-string></div></div>`);
+  const units = collectUnits(doc);
+  assertNoNesting(units);
+  const comments = units.filter((u) => u.el.tagName === 'YT-FORMATTED-STRING');
+  assert.equal(comments.length, 2, 'both comment bodies must be collected as units');
+  for (const u of comments) assert.ok(extractUnit(u.el).text.length > 40);
+});
+
+test('dom: quoted tweet text inside a role=link card is collected as a block unit', () => {
+  const doc = fixture(`
+    <article>
+      <div data-testid="tweetText"><span>People are raising serious questions about the account bans, and the company finally issued a public statement about it.</span></div>
+      <div role="link" tabindex="0">
+        <div>Elon Musk · 3h</div>
+        <div data-testid="tweetText"><span>If people can't buy food, they're going to starve, and nobody in charge seems to care at all.</span></div>
+      </div>
+    </article>`);
+  const units = collectUnits(doc);
+  assertNoNesting(units);
+  const texts = units.filter((u) => u.tier === 'block').map((u) => extractUnit(u.el).text);
+  assert.ok(texts.some((t) => t.includes('account bans')), 'main tweet text collected');
+  assert.ok(texts.some((t) => t.includes("can't buy food")), 'quoted tweet text collected');
+});
+
+test('dom: BBC card headline (h3 > a > span > p) is collected, minor link text is not', () => {
+  const doc = fixture(`
+    <ul><li><div data-testid="promo"><div><h3><a href="/news/articles/x1" class="PromoLink"><span role="text"><p class="PromoHeadline"><span aria-hidden="false">Chancellor to advise households to fix energy prices ahead of January increase</span></p></span></a></h3></div>
+    <p class="summary">The chancellor will set out the plan in a speech on Monday morning.</p></div></li>
+    <li><div data-testid="promo"><div><h3><a href="/news/live/x2" class="PromoLink"><span role="text"><span class="LiveContainer">Live<span class="visually-hidden">. </span></span><p class="PromoHeadline"><span aria-hidden="false">Right-wing parties win majority in Spanish election as PM concedes defeat</span></p></span></a></h3></div></div></li></ul>
+    <a href="/section"><p class="kicker">Menu</p><span>A long description of the destination section that dominates this link text completely</span></a>`);
+  const units = collectUnits(doc);
+  assertNoNesting(units);
+  const texts = units.map((u) => extractUnit(u.el).text);
+  assert.ok(texts.some((t) => t.includes('Chancellor to advise')), 'plain card headline collected');
+  assert.ok(texts.some((t) => t.includes('Right-wing parties win')), 'LIVE card headline collected');
+  assert.ok(texts.some((t) => t.includes('chancellor will set out')), 'summary outside the link collected');
+  const kicker = units.find((u) => u.el.className === 'kicker');
+  assert.ok(!kicker, 'minor link fragment must not become a block unit');
+});
+
+test('dom: bbc.com card link (a wraps text area, h2 + summary inside) collects both', () => {
+  const doc = fixture(`
+    <div data-testid="anchor-inner-wrapper"><a href="/news/articles/y1" data-testid="external-anchor"><div>
+      <div><div><h2 data-testid="card-headline">Right-wing parties win majority in Spanish election as PM concedes</h2></div></div>
+      <p class="summary">The conservative party defeated the socialist-led government in a historic vote.</p>
+      <div class="meta"><span>World</span></div>
+    </div></a></div>
+    <nav><a href="/sport"><span>Sport</span></a><a href="/weather"><span>Weather</span></a></nav>`);
+  const units = collectUnits(doc);
+  assertNoNesting(units);
+  const texts = units.map((u) => extractUnit(u.el).text);
+  assert.ok(texts.some((t) => t.includes('Right-wing parties win')), 'heading inside card link collected');
+  assert.ok(texts.some((t) => t.includes('conservative party defeated')), 'summary inside card link collected');
+});
+
+test('dom: BBC most-read list (li > button > spans) decomposes to the headline leaf, inline', () => {
+  const doc = fixture(`
+    <ul><li><div><button type="button"><span class="rank">1</span><span class="wrap"><span><span class="PromoHeadline">People's Party leader vows to work for all of Spain after election win</span></span></span></button></div></li></ul>`);
+  // <li> 先被收为块单元、翻译时拆解（既有流程）：拆解结果里必须有
+  // 标题叶子且是行内层——整条 li 整体翻会把排名数字卷进译文、按钮失效。
+  const li = doc.querySelector('li');
+  const subs = collectUnitsIn(li);
+  const hit = subs.find((u) => extractUnit(u.el).text.includes("People's Party leader"));
+  assert.ok(hit, 'headline leaf inside button in li collected on decompose');
+  assert.equal(hit.tier, 'inline', 'interactive content stays inline tier');
 });

@@ -201,6 +201,26 @@
             var acc = state.media && state.media.list ? state.media.list() : [];
             return { ok: true, data: { resources: snf.dedupeResources([].concat(acc, snf.collectMedia(document))) } };
           }
+          case 'media-clear': {
+            // 清空捕捉：停掉观察器再重建（当页仍在的媒体会被重新扫到，
+            // 网络历史在 background 那边清）。
+            try {
+              if (state.media && state.media.stop) state.media.stop();
+              var sn2 = await load('src/features/media/sniffer.js');
+              state.media = sn2.observeMedia(function (_fresh, all) {
+                send('nexora/media/report', { resources: all }).catch(function () {});
+              });
+            } catch (e) { /* 重建失败不阻塞清空 */ }
+            return { ok: true, data: { cleared: true } };
+          }
+          case 'media-videos': {
+            var ctl = await load('src/features/video/control.js');
+            return { ok: true, data: { videos: ctl.listVideos(document) } };
+          }
+          case 'media-control': {
+            var ctl2 = await load('src/features/video/control.js');
+            return { ok: true, data: await ctl2.applyVideoCommand(document, message.payload || {}) };
+          }
           default:
             return { ok: false, error: 'Unknown action: ' + message.action };
         }

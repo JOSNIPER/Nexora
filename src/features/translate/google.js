@@ -13,15 +13,30 @@ export function parseGtxResponse(data) {
   } catch { return ''; }
 }
 
-export async function googleTranslateText(text, targetCode, fetchImpl) {
+export const GOOGLE_TIMEOUT_MS = 15000;
+
+export async function googleTranslateText(text, targetCode, fetchImpl, timeoutMs = GOOGLE_TIMEOUT_MS) {
   const doFetch = fetchImpl || (typeof fetch !== 'undefined' ? fetch : null);
   if (!doFetch) throw new Error('fetch is unavailable in this context');
   const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(googleTl(targetCode))}&dt=t&q=${encodeURIComponent(text)}`;
-  const res = await doFetch(url);
-  if (!res.ok) throw new Error(`Google 翻译请求失败：HTTP ${res.status}`);
-  const out = parseGtxResponse(await res.json());
-  if (!out) throw new Error('Google 翻译返回为空');
-  return out;
+  // 与 AI 供应商同一纪律：请求必须有超时，挂死不能堵住整页翻译。
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      try { if (controller) controller.abort(); } catch { /* ignore */ }
+      reject(new Error(`Google 翻译请求超时（${timeoutMs}ms）`));
+    }, timeoutMs);
+  });
+  try {
+    const res = await Promise.race([doFetch(url, { signal: controller ? controller.signal : undefined }), timeout]);
+    if (!res.ok) throw new Error(`Google 翻译请求失败：HTTP ${res.status}`);
+    const out = parseGtxResponse(await Promise.race([res.json(), timeout]));
+    if (!out) throw new Error('Google 翻译返回为空');
+    return out;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 const TOKEN_SPLIT = /(\[\[L\d+\]\])/;

@@ -131,12 +131,13 @@ test('sites: inline buttons are replaced, never glued', () => {
 
 const { isButtonWorthy } = await import('../src/features/video/snapshot.js');
 
-function fakeVideo({ w = 640, h = 360, attrs = {}, style = '' } = {}) {
+function fakeVideo({ w = 640, h = 360, attrs = {}, style = '', duration = 120 } = {}) {
   const v = document.createElement('video');
   for (const [k, val] of Object.entries(attrs)) v[k] = val;
   if (style) v.setAttribute('style', style);
   Object.defineProperty(v, 'clientWidth', { value: w, configurable: true });
   Object.defineProperty(v, 'clientHeight', { value: h, configurable: true });
+  Object.defineProperty(v, 'duration', { value: duration, configurable: true });
   document.body.appendChild(v);
   return v;
 }
@@ -147,6 +148,16 @@ test('snapshot gate: no button where there is no real video (user requirement)',
   assert.equal(isButtonWorthy(fakeVideo({ w: 0, h: 0, attrs: { controls: true } })), false, 'not rendered');
   assert.equal(isButtonWorthy(fakeVideo({ w: 1280, h: 720, attrs: { muted: true, loop: true } })), false, 'ambient loop');
   assert.equal(isButtonWorthy(fakeVideo({ w: 200, h: 120 })), false, 'small clip without controls');
+  document.body.innerHTML = '';
+});
+
+test('snapshot gate: live streams and stream-fed elements never get a button', () => {
+  document.body.innerHTML = '';
+  const stream = fakeVideo({ w: 1280, h: 720 });
+  stream.srcObject = { id: 'fake-stream' }; // 摄像头/WebRTC 实时视图
+  assert.equal(isButtonWorthy(stream), false, 'srcObject stream');
+  assert.equal(isButtonWorthy(fakeVideo({ w: 1280, h: 720, duration: Infinity })), false, 'live stream (Infinity duration)');
+  assert.equal(isButtonWorthy(fakeVideo({ w: 1280, h: 720, duration: NaN })), false, 'metadata not loaded yet');
   document.body.innerHTML = '';
 });
 

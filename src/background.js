@@ -19,9 +19,20 @@ async function sendToTab(tabId, action) {
   }
 }
 
+let capturePaused = false;
+chrome.storage.local.get('nexoraMediaPaused').then((d) => { capturePaused = Boolean(d && d.nexoraMediaPaused); }).catch(() => {});
+
 function addMedia(tabId, resources) {
   const seen = new Map((mediaByTab.get(tabId) || []).map((r) => [r.url, r]));
-  for (const r of resources || []) if (r && r.url && !seen.has(r.url)) seen.set(r.url, r);
+  for (const r of resources || []) {
+    if (!r || !r.url) continue;
+    const old = seen.get(r.url);
+    if (!old) { seen.set(r.url, r); continue; }
+    // 同一 URL 后到的记录补齐先前缺的字段（大小/MIME/时长来自不同通道）。
+    for (const k of ['size', 'mime', 'duration', 'vw', 'vh', 'name']) {
+      if ((old[k] === undefined || old[k] === '') && r[k] !== undefined && r[k] !== '') old[k] = r[k];
+    }
+  }
   mediaByTab.set(tabId, [...seen.values()].slice(-300));
   return seen.size;
 }
@@ -60,11 +71,23 @@ const handlers = {
   'nexora/settings/set': async (payload) => saveSettings(payload || {}),
   'nexora/media/report': async (payload, sender) => {
     const tabId = sender && sender.tab ? sender.tab.id : 0;
+    if (capturePaused) return { count: (mediaByTab.get(tabId) || []).length };
     return { count: addMedia(tabId, payload.resources || []) };
   },
   'nexora/media/list': async (_payload, sender, message) => {
     const tabId = message.tabId ?? (sender && sender.tab ? sender.tab.id : 0);
-    return { resources: mediaByTab.get(tabId) || [] };
+    return { resources: mediaByTab.get(tabId) || [], paused: capturePaused };
+  },
+  'nexora/media/clear': async (payload, sender, message) => {
+    const tabId = message.tabId ?? (sender && sender.tab ? sender.tab.id : 0);
+    if (payload && payload.all) mediaByTab.clear();
+    else mediaByTab.delete(tabId);
+    return { cleared: true };
+  },
+  'nexora/media/set-paused': async (payload) => {
+    capturePaused = Boolean(payload && payload.paused);
+    try { await chrome.storage.local.set({ nexoraMediaPaused: capturePaused }); } catch { /* ignore */ }
+    return { paused: capturePaused };
   },
 };
 
@@ -117,14 +140,22 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
     });
     chrome.tabs.onRemoved.addListener((tabId) => mediaByTab.delete(tabId));
     // 网络层媒体捕获：重型 SPA 的 performance 缓冲很快被挤掉（X 上曾扫到 0），
-    // webRequest 才是可靠来源，与嗅探器共用分类规则。
+    // webRequest 才是可靠来源，与嗅探器共用分类规则。响应头带大小与
+    // Content-Type：无扩展名的媒体 URL 靠它分类，大小直接进列表。
     chrome.webRequest.onCompleted.addListener((details) => {
       try {
+        if (capturePaused) return;
         if (!details || details.tabId < 0 || !details.url) return;
-        const r = classifyResource(details.url);
-        if (r) addMedia(details.tabId, [r]);
+        let size; let contentType = '';
+        for (const h of details.responseHeaders || []) {
+          const n = String(h.name || '').toLowerCase();
+          if (n === 'content-length') { const v = parseInt(h.value, 10); if (Number.isFinite(v)) size = v; }
+          if (n === 'content-type') contentType = String(h.value || '');
+        }
+        const r = classifyResource(details.url, contentType);
+        if (r) addMedia(details.tabId, [{ ...r, size, mime: contentType.split(';')[0] || undefined, ts: Date.now() }]);
       } catch { /* isolated */ }
-    }, { urls: ['http://*/*', 'https://*/*'] });
+    }, { urls: ['http://*/*', 'https://*/*'] }, ['responseHeaders']);
     chrome.commands.onCommand.addListener(async (command) => {
       try {
         if (command === 'toggle-window') { await toggleFloatWindow(); return; }

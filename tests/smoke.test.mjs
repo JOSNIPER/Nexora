@@ -53,7 +53,7 @@ test('sniffer: classify and dedupe media resources', () => {
   assert.equal(classifyResource('blob:https://example.com/abc'), null);
   assert.equal(dedupeResources(['https://a.com/v.mp4', 'https://a.com/v.mp4', 'https://a.com/a.mp3']).length, 2);
   const yt = classifyResource('https://rr1.googlevideo.com/videoplayback?expire=1&mime=video%2Fmp4&itag=137');
-  assert.equal(yt.kind, 'stream');
+  assert.equal(yt.kind, 'segment'); // v0.1.29 起 mime 参数资源归分段
   assert.equal(yt.format, 'mp4');
   assert.equal(classifyResource('https://cdn.example.com/play?file=x.m3u8&token=1').kind, 'stream');
 });
@@ -129,7 +129,7 @@ test('translate: dropped final punctuation is restored (user-reported)', () => {
 test('manifest: floating window with Alt+N toggle, no side panel, version 0.1.25', async () => {
   const { readFile } = await import('node:fs/promises');
   const m = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
-  assert.equal(m.version, '0.1.28');
+  assert.equal(m.version, '0.1.29');
   assert.equal(m.side_panel, undefined);
   assert.ok(!m.permissions.includes('sidePanel'));
   assert.equal(m.action.default_popup, undefined);

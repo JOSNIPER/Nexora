@@ -23,23 +23,42 @@ export function usableProviders(settings) {
 
 const NO_PROVIDER = '还没配翻译服务：先去设置页填接口地址、模型和 API Key。';
 
+/** 请求超时（毫秒）：中转站偶尔会接受请求后永不响应（挂死）。没有超时
+ * 时这个 Promise 永远不 settle——故障顶替轮不到下一个供应商，自动翻译
+ * 的「运行中」标志也永远清不掉，整页从此再也不翻（Reddit 整页不译的
+ * 根源）。超时后抛错，让顶替与重试按既有路径走。 */
+export const REQUEST_TIMEOUT_MS = 20000;
+
 /** fetchImpl 可注入（测试用）。 */
-export async function callChatModel(provider, messages, fetchImpl) {
+export async function callChatModel(provider, messages, fetchImpl, timeoutMs = REQUEST_TIMEOUT_MS) {
   if (!provider) throw new Error(NO_PROVIDER);
   if (!provider.apiKey) throw new Error('这个服务还没填 API Key（存在本机设置里）。');
   if (!provider.baseURL) throw new Error('这个服务还没填接口地址。');
   const doFetch = fetchImpl || (typeof fetch !== 'undefined' ? fetch : null);
   if (!doFetch) throw new Error('fetch is unavailable in this context');
-  const res = await doFetch(chatCompletionsUrl(provider.baseURL), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${provider.apiKey}` },
-    body: JSON.stringify({ model: provider.model || 'gpt-4o-mini', messages, temperature: 0.2 }),
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      try { if (controller) controller.abort(); } catch { /* ignore */ }
+      reject(new Error(`Provider request timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
   });
-  if (!res.ok) throw new Error(`Provider request failed: HTTP ${res.status}`);
-  const data = await res.json();
-  const text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-  if (!text) throw new Error('Provider returned an empty response');
-  return text;
+  try {
+    const res = await Promise.race([doFetch(chatCompletionsUrl(provider.baseURL), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${provider.apiKey}` },
+      body: JSON.stringify({ model: provider.model || 'gpt-4o-mini', messages, temperature: 0.2 }),
+      signal: controller ? controller.signal : undefined,
+    }), timeout]);
+    if (!res.ok) throw new Error(`Provider request failed: HTTP ${res.status}`);
+    const data = await Promise.race([res.json(), timeout]);
+    const text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+    if (!text) throw new Error('Provider returned an empty response');
+    return text;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export async function translateText(provider, text, { sourceLang = 'auto', targetLang = 'zh-CN' } = {}, fetchImpl) {
