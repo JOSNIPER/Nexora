@@ -1,0 +1,54 @@
+/* Nexora 媒体页（独立标签页）：资源列表 + 媒体控制。
+   基础组件（card/seg/mini/brand）来自 theme.css，这里只补页面布局与媒体样式。 */
+body { font-size: 14px; line-height: 1.5; }
+.wrap { max-width: 920px; margin: 0 auto; padding: 18px 16px 24px; }
+
+.brand { margin-bottom: 14px; }
+.pill-accent { background: var(--accent, #FFD23F); }
+.page-title { flex: 1; min-width: 0; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.card { margin-bottom: 12px; }
+.card-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 6px; }
+.card-head h2 { font-size: 14px; margin: 0; }
+.head-btns { display: flex; gap: 6px; }
+
+.mini { flex: none; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 999px; padding: 4px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer; font-family: inherit; }
+.mini:hover { border-color: var(--ink); }
+.hint { font-size: 12px; color: var(--muted); line-height: 1.5; }
+.status { padding: 4px 2px 2px; }
+.status.error { color: #b3261e; }
+[hidden] { display: none !important; }
+
+/* 资源列表（自 v0.1.29 面板迁来，v0.1.30 起独立成页） */
+#media-filter { margin: 4px 0 10px; }
+#media-filter button.on { background: var(--ink); color: #fff; }
+.media-list { display: flex; flex-direction: column; gap: 6px; }
+.media-empty { color: var(--muted, #8a877e); font-size: 12.5px; margin: 6px 2px; }
+.media-item { border: 1px solid var(--line); border-radius: 10px; background: #fff; padding: 8px 10px; }
+.media-row { display: flex; align-items: center; gap: 8px; }
+.media-row input[type="checkbox"] { flex: none; width: 15px; height: 15px; accent-color: var(--ink); }
+.media-tag { flex: none; font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 6px; background: #f0eee6; color: var(--ink); }
+.media-tag-video { background: #ffe9a8; }
+.media-tag-stream { background: #d8ecff; }
+.media-tag-segment { background: #eee; color: #77736a; }
+.media-main { flex: 1; min-width: 0; }
+.media-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.media-sub { font-size: 11.5px; color: #8a877e; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.media-detail { border-top: 1px dashed var(--line); margin-top: 6px; padding-top: 6px; }
+.media-detail-line { font-size: 12px; margin: 2px 0; }
+.media-url { font-size: 11.5px; word-break: break-all; color: #55534c; margin: 4px 0; }
+.media-preview { width: 100%; max-height: 320px; background: #000; border-radius: 8px; margin-top: 4px; }
+.media-batch { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.media-check { font-size: 12.5px; display: flex; align-items: center; gap: 4px; cursor: pointer; }
+.media-check input { accent-color: var(--ink); }
+.media-sel-note { font-size: 12px; color: #8a877e; flex: 1; }
+
+/* 媒体控制 */
+.mc-select { max-width: 220px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; font: inherit; font-size: 13px; background: #fff; color: var(--ink); }
+.mc-progress { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.mc-progress input[type="range"] { flex: 1; accent-color: var(--ink); }
+.mc-time { font-size: 12px; color: #55534c; flex: none; font-variant-numeric: tabular-nums; }
+.mc-btns { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mc-rate { font-size: 12.5px; font-weight: 700; min-width: 34px; text-align: center; }
+.mc-volume { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12.5px; }
+.mc-volume input[type="range"] { flex: 1; accent-color: var(--ink); }

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>媒体资源 · Nexora</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="media.css">
+</head>
+<body>
+  <div class="wrap">
+    <header class="brand">
+      <span class="logo" aria-hidden="true"><i class="y"></i><i></i><i></i><i class="y"></i><b></b></span>
+      <span class="brand-name">Nexora</span>
+      <span class="pill pill-accent">媒体资源</span>
+      <span class="page-title" id="page-title"></span>
+      <button class="mini" id="btn-refresh" type="button">刷新</button>
+    </header>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>捕捉到的资源（<span id="media-count">0</span>）</h2>
+        <div class="head-btns">
+          <button class="mini" id="media-pause" type="button">暂停捕捉</button>
+          <button class="mini" id="media-clear" type="button">清空</button>
+        </div>
+      </div>
+      <div class="seg" id="media-filter">
+        <button type="button" data-v="all" class="on">全部</button>
+        <button type="button" data-v="video">视频</button>
+        <button type="button" data-v="audio">音频</button>
+        <button type="button" data-v="stream">播放列表</button>
+        <button type="button" data-v="segment">分段</button>
+      </div>
+      <div class="media-list" id="media-list"></div>
+      <div class="media-batch">
+        <label class="media-check"><input type="checkbox" id="media-check-all"> 全选</label>
+        <span class="media-sel-note" id="media-sel-note">已选 0</span>
+        <button class="mini" id="media-invert" type="button">反选</button>
+        <button class="mini" id="media-download-sel" type="button">下载选中</button>
+      </div>
+      <p class="hint">m3u8 点下载会在线合并成一个 MP4；加密与 DASH 列表暂不支持合并。列表只存内存，关浏览器即清；来源标签页关掉后，这页的控制与扫描就断了，重新从面板打开即可。</p>
+    </div>
+
+    <div class="card" id="mc-card" hidden>
+      <div class="card-head">
+        <h2>媒体控制</h2>
+        <select class="input mc-select" id="mc-select"></select>
+      </div>
+      <div class="mc-progress">
+        <input type="range" id="mc-seek" min="0" max="100" step="0.1" value="0">
+        <span class="mc-time" id="mc-time">00:00 / 00:00</span>
+      </div>
+      <div class="mc-btns">
+        <button class="mini" id="mc-toggle" type="button">播放</button>
+        <button class="mini" id="mc-rate-down" type="button">倍速−</button>
+        <span class="mc-rate" id="mc-rate">1.0x</span>
+        <button class="mini" id="mc-rate-up" type="button">倍速＋</button>
+        <button class="mini" id="mc-mute" type="button">静音</button>
+        <button class="mini" id="mc-loop" type="button">循环</button>
+        <button class="mini" id="mc-pip" type="button">画中画</button>
+        <button class="mini" id="mc-fs" type="button">全屏</button>
+        <button class="mini" id="mc-snap" type="button">截图</button>
+      </div>
+      <div class="mc-volume">
+        <span>音量</span>
+        <input type="range" id="mc-volume" min="0" max="100" step="1" value="100">
+      </div>
+    </div>
+
+    <p class="status" id="status" role="status"></p>
+  </div>
+  <script src="../vendor/mux.min.js"></script>
+  <script type="module" src="media.js"></script>
+</body>
+</html>
