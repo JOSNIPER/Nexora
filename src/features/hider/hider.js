@@ -62,8 +62,11 @@ export function isSafeSelector(sel) {
   const s = sel.trim();
   if (!s || s === '*') return false;
   if (/^[a-zA-Z][a-zA-Z0-9-]*$/.test(s)) return false; // 裸标签名
-  if (s.includes(',')) return false; // 选择器组：一组里混个裸标签就能藏空整站
-  if (s.includes('*')) return false; // 通配：html * 这类同样能藏空整站
+  // 先剥掉属性选择器内部再判：[class*="ad"] 里的 *= 是子串匹配、不是通配
+  //（v0.1.35 加闸时误杀了 3/4 条预置规则）。
+  const bare = s.replace(/\[[^\]]*\]/g, '[]');
+  if (bare.includes(',')) return false; // 选择器组：一组里混个裸标签就能藏空整站
+  if (bare.includes('*')) return false; // 通配：html * 这类同样能藏空整站
   return true;
 }
 
@@ -110,6 +113,30 @@ export function buildUniqueSelector(el) {
   return sel;
 }
 
+// 元素原有 inline display（含 !important 优先级）：隐藏时记下、还原时
+// 原样写回。没有这层保护，<div style="display:flex"> 被藏一次就永久丢样式。
+const origDisplay = new WeakMap();
+function hideEl(el) {
+  if (!origDisplay.has(el)) {
+    origDisplay.set(el, {
+      value: el.style.getPropertyValue('display'),
+      priority: el.style.getPropertyPriority('display'),
+    });
+  }
+  el.style.setProperty('display', 'none', 'important');
+}
+function restoreEl(el) {
+  if (el.hasAttribute('data-nexora-hidden') || el.hasAttribute('data-nexora-preview-hidden')) return;
+  const rec = origDisplay.get(el);
+  if (rec) {
+    if (rec.value) el.style.setProperty('display', rec.value, rec.priority);
+    else el.style.removeProperty('display');
+    origDisplay.delete(el);
+  } else {
+    el.style.removeProperty('display');
+  }
+}
+
 export function applyRules(selectors) {
   if (typeof document === 'undefined') return 0;
   let hidden = 0;
@@ -118,7 +145,7 @@ export function applyRules(selectors) {
     try {
       document.querySelectorAll(sel).forEach((el) => {
         el.setAttribute('data-nexora-hidden', '');
-        el.style.setProperty('display', 'none', 'important');
+        hideEl(el);
         hidden += 1;
       });
     } catch { /* 无效选择器只跳过这一条 */ }
@@ -130,7 +157,7 @@ export function restoreAll() {
   if (typeof document === 'undefined') return;
   document.querySelectorAll('[data-nexora-hidden]').forEach((el) => {
     el.removeAttribute('data-nexora-hidden');
-    el.style.removeProperty('display');
+    restoreEl(el);
   });
 }
 
@@ -198,7 +225,7 @@ export function startPickMode(onPick) {
       document.querySelectorAll(selector).forEach((el) => {
         if (el.hasAttribute('data-nexora-hidden')) return; // 规则已隐藏的别碰
         el.setAttribute('data-nexora-preview-hidden', '');
-        el.style.setProperty('display', 'none', 'important');
+        hideEl(el);
       });
     } catch { /* ignore */ }
   };
@@ -208,7 +235,7 @@ export function startPickMode(onPick) {
     try {
       document.querySelectorAll('[data-nexora-preview-hidden]').forEach((el) => {
         el.removeAttribute('data-nexora-preview-hidden');
-        el.style.removeProperty('display');
+        restoreEl(el);
       });
     } catch { /* ignore */ }
   };

@@ -3,6 +3,7 @@
 // 一个功能失败不拖累其他功能。
 
 import { loadSettings, saveSettings } from './core/settings.js';
+import { callChatModel } from './features/translate/providers.js';
 import { classifyResource } from './features/media/sniffer.js';
 
 const mediaByTab = new Map();
@@ -59,7 +60,17 @@ function addMedia(tabId, resources) {
       if ((old[k] === undefined || old[k] === '') && r[k] !== undefined && r[k] !== '') old[k] = r[k];
     }
   }
-  mediaByTab.set(tabId, [...seen.values()].slice(-300));
+  // 配额按类别：清单与直链视频/音频永不淘汰（它们才是用户要的），
+  // 只对分段限量——一刀切 slice(-300) 会把先到的 master.m3u8 和
+  // 直链 mp4 被几百个分段挤出列表。
+  const all = [...seen.values()];
+  const segments = all.filter((r) => r.kind === 'segment');
+  let kept = all;
+  if (segments.length > 200) {
+    const drop = new Set(segments.slice(0, segments.length - 200).map((r) => r.url));
+    kept = all.filter((r) => !drop.has(r.url));
+  }
+  mediaByTab.set(tabId, kept);
   persistMedia(tabId);
   return seen.size;
 }
@@ -94,7 +105,26 @@ async function toggleFloatWindow() {
 // ---------- 消息路由 ----------
 
 const handlers = {
-  'nexora/settings/get': async () => loadSettings(),
+  'nexora/settings/get': async (_payload, sender) => {
+    const full = await loadSettings();
+    // 内容脚本只拿到脱敏副本：供应商 Key 不下发到页面上下文。AI 请求
+    // 走 nexora/translate/chat 中转，background 按 providerId 查全量
+    // 设置里的真 Key。扩展页（面板/设置）照常拿全量。判据用 sender.url
+    // 的协议——不能用 sender.tab：设置页开在标签里时同样带 tab。
+    if (sender && sender.url && !sender.url.startsWith('chrome-extension://')) {
+      const t = full.translate || {};
+      return { ...full, translate: { ...t, providers: (t.providers || []).map((p) => ({ ...p, apiKey: '' })) } };
+    }
+    return full;
+  },
+  'nexora/translate/chat': async (payload) => {
+    const full = await loadSettings();
+    const providers = (full.translate && full.translate.providers) || [];
+    const provider = providers.find((p) => p.id === (payload && payload.providerId));
+    if (!provider) throw new Error('找不到这个 AI 服务（可能已被删除），请在设置里检查。');
+    const text = await callChatModel(provider, (payload && payload.messages) || [], undefined, (payload && payload.timeoutMs) || undefined);
+    return { text };
+  },
   'nexora/settings/set': async (payload) => saveSettings(payload || {}),
   'nexora/media/report': async (payload, sender) => {
     const tabId = sender && sender.tab ? sender.tab.id : 0;
@@ -173,9 +203,9 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
       try {
         chrome.contextMenus.removeAll(() => {
           try {
-            chrome.contextMenus.create({ id: 'nexora-translate', title: 'Nexora: Translate page', contexts: ['page'] });
-            chrome.contextMenus.create({ id: 'nexora-hide', title: 'Nexora: Hide element', contexts: ['page'] });
-            chrome.contextMenus.create({ id: 'nexora-translate-input', title: 'Nexora: Translate this input', contexts: ['editable'] });
+            chrome.contextMenus.create({ id: 'nexora-translate', title: 'Nexora：翻译此页', contexts: ['page'] });
+            chrome.contextMenus.create({ id: 'nexora-hide', title: 'Nexora：隐藏元素', contexts: ['page'] });
+            chrome.contextMenus.create({ id: 'nexora-translate-input', title: 'Nexora：翻译这个输入框', contexts: ['editable'] });
           } catch (err) { console.warn('[Nexora] contextMenus setup failed', err); }
         });
       } catch (err) { console.warn('[Nexora] contextMenus setup failed', err); }
@@ -218,7 +248,10 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
       try {
         if (command === 'toggle-window') { await toggleFloatWindow(); return; }
         if (command !== 'toggle-translate') return;
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        // 取「最近聚焦的普通窗口」的活动标签：悬浮窗（type popup）聚焦时
+        // currentWindow 就是它自己，消息会发给 popup 页、静默失败。
+        const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
+        const [tab] = await chrome.tabs.query({ active: true, windowId: win ? win.id : chrome.windows.WINDOW_ID_CURRENT });
         if (tab && tab.id) await sendToTab(tab.id, 'translate-toggle');
       } catch (err) { console.warn('[Nexora] command failed', err); }
     });

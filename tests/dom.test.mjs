@@ -477,3 +477,33 @@ test('collectMedia finds <source> children of a not-yet-loaded video', () => {
   // v0.1.35 回归：currentSrc 为空时曾提前 return，source 子标签被漏扫。
   assert.ok(found.some((r) => r.url === 'https://cdn.example.com/movie.mp4'), 'source-only video is collected');
 });
+
+test('hider restore keeps the original inline display incl. priority (v0.1.36)', async () => {
+  const { applyRules, restoreAll } = await import('../src/features/hider/hider.js');
+  const doc = fixture('<div id="keep" style="display: flex !important; gap: 4px">x</div>');
+  const el = doc.getElementById('keep');
+  applyRules(['#keep']);
+  assert.equal(el.style.getPropertyValue('display'), 'none');
+  restoreAll();
+  assert.equal(el.style.getPropertyValue('display'), 'flex');
+  assert.equal(el.style.getPropertyPriority('display'), 'important');
+  assert.equal(el.style.getPropertyValue('gap'), '4px');
+});
+
+test('block clone carries layout attributes (colspan/title/aria) (v0.1.36)', () => {
+  const doc = fixture('<table><tr><td id="cell" colspan="2" rowspan="1" title="提示" aria-label="单元格">Wide cell text here</td></tr></table>');
+  const cell = doc.getElementById('cell');
+  const clone = renderBlockUnit({ el: cell, text: 'Wide cell text here', links: [] }, '宽单元格译文');
+  assert.equal(clone.getAttribute('colspan'), '2');
+  assert.equal(clone.getAttribute('title'), '提示');
+  assert.equal(clone.getAttribute('aria-label'), '单元格');
+  restorePage(doc);
+});
+
+test('collectUnits skips ancestors of an inline-replaced node (v0.1.36)', () => {
+  const doc = fixture('<p><a id="lnk" href="https://example.com"><span id="in">Follow</span></a></p>');
+  const span = doc.getElementById('in');
+  renderInlineUnit({ el: span, text: 'Follow', links: [] }, '关注');
+  const units = collectUnits(doc);
+  assert.ok(!units.some((u) => u.el.id === 'lnk'), 'outer <a> must not be re-collected as a unit');
+});

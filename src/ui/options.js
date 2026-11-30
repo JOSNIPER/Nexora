@@ -169,7 +169,7 @@ async function init() {
     $('key-toggle').value = String(s.videoSpeed.keys.toggle || '').toUpperCase();
     $('key-inc').value = String(s.videoSpeed.keys.increase || '').toUpperCase();
     $('preset-rules').checked = Boolean(s.hider.presetRulesEnabled);
-    $('rules-view').textContent = JSON.stringify(s.hider.rulesByDomain || {}, null, 2);
+    renderRules(s.hider.rulesByDomain || {});
   } catch (err) { setStatus(String(err.message || err), true); }
 }
 
@@ -178,13 +178,30 @@ $('p-add').addEventListener('click', () => {
   providersState.push(prov);
   renderProviders(prov.id);
 });
+// Alt+N 是悬浮窗开关（manifest 命令，浏览器层消费）：页面翻译键设成
+// 同一组合永远轮不到内容脚本触发，必须拦下并说清。
+function toggleComboConflicts(mod, key) {
+  return String(mod).toLowerCase() === 'alt' && String(key).toLowerCase() === 'n';
+}
 $('toggle-key').addEventListener('change', async (e) => {
   const v = e.target.value.trim().toLowerCase();
   e.target.value = (v || 't').toUpperCase();
+  if (toggleComboConflicts($('toggle-mod').value, v || 't')) {
+    setStatus('Alt+N 是悬浮窗开关，翻译键不能和它用同一个组合', true);
+    const s = await getSettings();
+    e.target.value = String(s.translate.toggleKey || 't').toUpperCase();
+    return;
+  }
   try { await setSettings({ translate: { toggleKey: v || 't' } }); setStatus('快捷键存好了，刷新网页后生效'); }
   catch (err) { setStatus(String(err.message || err), true); }
 });
 $('toggle-mod').addEventListener('change', async (e) => {
+  if (toggleComboConflicts(e.target.value, $('toggle-key').value)) {
+    setStatus('Alt+N 是悬浮窗开关，翻译键不能和它用同一个组合', true);
+    const s = await getSettings();
+    e.target.value = String(s.translate.toggleModifier || 'alt').toLowerCase();
+    return;
+  }
   try { await setSettings({ translate: { toggleModifier: e.target.value } }); setStatus('快捷键存好了，刷新网页后生效'); }
   catch (err) { setStatus(String(err.message || err), true); }
 });
@@ -207,6 +224,58 @@ $('keys-save').addEventListener('click', async () => {
     setStatus('键位存好了，刷新网页后生效');
   } catch (err) { setStatus(String(err.message || err), true); }
 });
+
+// 隐藏规则逐条渲染、逐条可删：点错一条不用清掉全部重来。
+function renderRules(byDomain) {
+  const box = $('rules-view');
+  box.innerHTML = '';
+  const domains = Object.keys(byDomain || {}).filter((d) => (byDomain[d] || []).length);
+  if (!domains.length) {
+    const p = document.createElement('p');
+    p.className = 'row-desc';
+    p.textContent = '还没有按网站保存的规则。在网页上点「隐藏元素」选中的会记在这里。';
+    box.appendChild(p);
+    return;
+  }
+  for (const domain of domains) {
+    const head = document.createElement('div');
+    head.className = 'row';
+    const ht = document.createElement('span');
+    ht.className = 'row-title';
+    ht.textContent = domain;
+    head.appendChild(ht);
+    box.appendChild(head);
+    (byDomain[domain] || []).forEach((sel, idx) => {
+      const row = document.createElement('div');
+      row.className = 'row';
+      const t = document.createElement('span');
+      t.className = 'row-text';
+      const code = document.createElement('code');
+      code.textContent = sel;
+      t.appendChild(code);
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'btn-ghost';
+      del.textContent = '删除';
+      del.addEventListener('click', async () => {
+        try {
+          const fresh = await getSettings();
+          const map = { ...((fresh.hider && fresh.hider.rulesByDomain) || {}) };
+          const list = [...(map[domain] || [])];
+          list.splice(idx, 1);
+          if (list.length) map[domain] = list; else delete map[domain];
+          await setSettings({ hider: { rulesByDomain: map } });
+          renderRules(map);
+          setStatus('删了这一条，刷新网页后生效');
+        } catch (err) { setStatus(String(err.message || err), true); }
+      });
+      row.appendChild(t);
+      row.appendChild(del);
+      box.appendChild(row);
+    });
+  }
+}
+
 $('preset-rules').addEventListener('change', async (e) => {
   try { await setSettings({ hider: { presetRulesEnabled: e.target.checked } }); setStatus('存好了'); }
   catch (err) { setStatus(String(err.message || err), true); }
@@ -214,7 +283,7 @@ $('preset-rules').addEventListener('change', async (e) => {
 $('rules-clear').addEventListener('click', async () => {
   try {
     await setSettings({ hider: { rulesByDomain: {} } });
-    $('rules-view').textContent = '{}';
+    renderRules({});
     setStatus('隐藏规则全清了，之前藏的东西刷新后会回来');
   } catch (err) { setStatus(String(err.message || err), true); }
 });

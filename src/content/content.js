@@ -85,6 +85,17 @@
     var settings = await getSettings();
     if (!settings) return;
 
+    // AI 请求经 background 中转（见 providers.js 的传输层说明）：内容
+    // 脚本直连会受网页 CORS 约束、还会把站点 Origin 发给供应商。
+    try {
+      var pvBoot = await load('src/features/translate/providers.js');
+      pvBoot.setChatTransport(async function (provider, messages, timeoutMs) {
+        var res = await send('nexora/translate/chat', { providerId: provider.id, messages: messages, timeoutMs: timeoutMs });
+        if (res && res.ok && res.data && typeof res.data.text === 'string') return res.data.text;
+        throw new Error((res && res.error) || 'AI 请求经后台转发失败');
+      });
+    } catch (e) { /* 中转装不上则退回 providers 的直连路径 */ }
+
     try {
       var tt = await load('src/features/translate/translate.js');
       var tc = settings.translate || {};
@@ -106,7 +117,11 @@
           if (mod !== 'ctrl' && e.ctrlKey) return;
           if (mod !== 'shift' && e.shiftKey) return;
           var want = String(tcNow.toggleKey || 't').toLowerCase();
-          if (!want || String(e.key || '').toLowerCase() !== want) return;
+          // macOS 上 Option+字母的 e.key 是特殊字符（†/å…），永远对不上；
+          // 对不上时用物理键位 e.code（KeyT/KeyA…）兜底。
+          var keyHit = want && String(e.key || '').toLowerCase() === want;
+          if (!keyHit && want && /^[a-z]$/.test(want)) keyHit = e.code === 'Key' + want.toUpperCase();
+          if (!keyHit) return;
           var t = e.target;
           var tag = t && t.tagName ? String(t.tagName).toUpperCase() : '';
           if (tag === 'INPUT' || tag === 'TEXTAREA' || (t && t.isContentEditable)) return;
@@ -170,7 +185,11 @@
         if (area !== 'local' || !changes.nexoraSettings) return;
         getSettings().then(function (fresh) {
           if (!fresh) return;
+          const prevHider = JSON.stringify((settings && settings.hider) || null);
           settings = fresh;
+          // 只有隐藏设置真的变了才重做（倍速键每次按键都写存储，不筛会让
+          // 全站被藏元素反复还原→重藏、闪烁且空耗）。
+          if (JSON.stringify((settings && settings.hider) || null) === prevHider) return;
           try {
             if (state.hider) { state.hider.restoreAll(); state.hider.initHider(settings, location.hostname); }
           } catch (e) { /* isolated */ }

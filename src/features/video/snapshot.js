@@ -24,11 +24,30 @@ export async function captureVideoFrame(video) {
   const { width, height } = getSnapshotSize(video);
   const canvas = document.createElement('canvas');
   canvas.width = width; canvas.height = height;
+  if (video.readyState < 2) throw new Error('视频还没解码出画面，先播放一下再截。');
   const ctx = canvas.getContext('2d');
   try {
     ctx.drawImage(video, 0, 0, width, height);
   } catch (err) {
     throw new Error(`截图失败：${err && err.message ? err.message : err}`);
+  }
+  // 黑帧检测：Widevine 等 EME 内容 drawImage 不抛异常、画布也不污染，
+  // 只产出一张全黑图——不采样就会把黑屏当截图交付（PRD 红线）。
+  try {
+    const stepX = Math.max(1, Math.floor(width / 8));
+    const stepY = Math.max(1, Math.floor(height / 8));
+    let allBlack = true;
+    outer: for (let y = stepY >> 1; y < height; y += stepY) {
+      for (let x = stepX >> 1; x < width; x += stepX) {
+        const px = ctx.getImageData(x, y, 1, 1).data;
+        if (px[3] !== 0 && (px[0] !== 0 || px[1] !== 0 || px[2] !== 0)) { allBlack = false; break outer; }
+      }
+    }
+    if (allBlack) throw new Error('截图是黑屏：视频受 DRM 保护、尚未解码，或这一帧本身就是全黑——没有交付图片。');
+  } catch (err) {
+    if (err && /黑屏/.test(err.message || '')) throw err;
+    // getImageData 抛 SecurityError = 画布污染（跨域/受保护）。
+    throw new Error('截图被拦下：视频是跨域或 DRM/EME 保护内容，原始帧读不出来。这是平台限制，不算截成功。');
   }
   let blob;
   try {
@@ -102,14 +121,15 @@ export function isButtonWorthy(video) {
   // 实时流不是可截帧的视频内容：摄像头/屏幕共享/WebRTC 实时视图（如应用
   // 内的代理浏览画面）走 srcObject，永不挂按钮（muse.ai 实报）。
   try { if (video.srcObject) return false; } catch { /* ignore */ }
+  // 直播/未就绪门控对所有分支生效：时长未知或无穷（直播）的视频截帧
+  // 没有意义，已知播放器分支也不能绕过（此前 YouTube 容器里的直播流
+  // 会被提前 return true 放行）。元数据到达后 initPlayerButtons 会靠
+  // loadedmetadata 再扫一遍补上。
+  const d = video.duration;
+  if (typeof d !== 'number' || !Number.isFinite(d) || d <= 0) return false;
   if (video.closest('.html5-video-player, .bpx-player-primary-area, .bilibili-player, [class*="bpx-player"]')) return true;
   if (video.muted && video.loop && !video.controls) return false; // 动图/氛围背景
   if (video.controls) return true;
-  // 无控制条的通用路径再加一道：必须是有限时长的点播媒体。直播流
-  // （duration=Infinity）与元数据未到（NaN）的都不挂；元数据到达后
-  // initPlayerButtons 会靠 loadedmetadata 再扫一遍补上。
-  const d = video.duration;
-  if (typeof d !== 'number' || !Number.isFinite(d) || d <= 0) return false;
   return w >= 320 && h >= 180;
 }
 
@@ -136,15 +156,31 @@ function attachToPlayer(video) {
     video.dataset.nexoraSnap = '1';
     return;
   }
-  // 通用播放器：浮在视频容器右下、控制条上方。
+  // 通用播放器：浮在视频容器右下、控制条上方。绝不改页面元素的
+  // position（把 static 父容器改成 relative 会让页面里绝对定位的浮层
+  // 换包含块、整体错位）：父容器已定位才用 absolute 挂进去；否则按钮
+  // 自己 fixed 并跟随视频矩形，滚动/缩放时对齐。
   const container = video.parentElement;
   if (!container) return;
-  try {
-    if (getComputedStyle(container).position === 'static') container.style.position = 'relative';
-  } catch { /* ignore */ }
+  let positioned = false;
+  try { positioned = getComputedStyle(container).position !== 'static'; } catch { /* ignore */ }
   const btn = makeSnapButton(video, container);
-  btn.style.cssText = 'position:absolute;right:12px;bottom:52px;width:38px;height:38px;background:transparent;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:2147483000;padding:0;filter:drop-shadow(0 1px 3px rgba(0,0,0,.65))';
-  container.appendChild(btn);
+  if (positioned) {
+    btn.style.cssText = 'position:absolute;right:12px;bottom:52px;width:38px;height:38px;background:transparent;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:2147483000;padding:0;filter:drop-shadow(0 1px 3px rgba(0,0,0,.65))';
+    container.appendChild(btn);
+  } else {
+    btn.style.cssText = 'position:fixed;width:38px;height:38px;background:transparent;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:2147483000;padding:0;filter:drop-shadow(0 1px 3px rgba(0,0,0,.65))';
+    const place = () => {
+      if (!btn.isConnected || !video.isConnected) { window.removeEventListener('scroll', place, true); window.removeEventListener('resize', place); return; }
+      const r = video.getBoundingClientRect();
+      btn.style.left = `${Math.round(r.right - 50)}px`;
+      btn.style.top = `${Math.round(r.bottom - 90)}px`;
+    };
+    document.body.appendChild(btn);
+    place();
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+  }
   video.dataset.nexoraSnap = '1';
 }
 

@@ -10,15 +10,26 @@ export function parsePlaylist(text, baseUrl) {
   // 主列表：挑码率最高的一条变体。
   if (lines.some((l) => l.startsWith('#EXT-X-STREAM-INF'))) {
     const variants = [];
+    const audios = [];
     for (let i = 0; i < lines.length; i++) {
-      if (!lines[i].startsWith('#EXT-X-STREAM-INF')) continue;
-      const bw = /BANDWIDTH=(\d+)/.exec(lines[i]);
-      const uri = lines.slice(i + 1).find((l) => !l.startsWith('#'));
-      if (uri) variants.push({ url: resolve(uri), bandwidth: bw ? parseInt(bw[1], 10) : 0 });
+      const l = lines[i];
+      if (l.startsWith('#EXT-X-MEDIA:') && /TYPE=AUDIO/.test(l)) {
+        const g = /GROUP-ID="([^"]+)"/.exec(l);
+        const u = /URI="([^"]+)"/.exec(l);
+        const n = /NAME="([^"]+)"/.exec(l);
+        // 没有 URI 的音轨是混流在视频里的，不用单独拉。
+        if (g && u) audios.push({ groupId: g[1], name: n ? n[1] : '', url: resolve(u[1]) });
+        continue;
+      }
+      if (!l.startsWith('#EXT-X-STREAM-INF')) continue;
+      const bw = /BANDWIDTH=(\d+)/.exec(l);
+      const ag = /AUDIO="([^"]+)"/.exec(l);
+      const uri = lines.slice(i + 1).find((x) => !x.startsWith('#'));
+      if (uri) variants.push({ url: resolve(uri), bandwidth: bw ? parseInt(bw[1], 10) : 0, audioGroup: ag ? ag[1] : null });
     }
     if (!variants.length) throw new Error('主列表里没有可用的变体');
     variants.sort((a, b) => b.bandwidth - a.bandwidth);
-    return { type: 'master', variants };
+    return { type: 'master', variants, audios };
   }
   const segments = [];
   let duration = 0;
@@ -38,13 +49,32 @@ export function parsePlaylist(text, baseUrl) {
     }
   }
   if (!segments.length) throw new Error('播放列表里没有分片');
-  return { type: 'media', segments, duration, encrypted, byteRange, mapUri };
+  // 没有结束标记的是直播清单：分片还在增长，合并出来必然是截断的假完整。
+  const live = !lines.some((l) => l.startsWith('#EXT-X-ENDLIST'));
+  return { type: 'media', segments, duration, encrypted, byteRange, mapUri, live };
 }
 
 async function fetchText(url, fetchImpl) {
   const res = await fetchImpl(url, { credentials: 'include' });
   if (!res.ok) throw new Error(`拉取失败 HTTP ${res.status}`);
   return res.text();
+}
+
+async function fetchBuf(url, fetchImpl, timeoutMs = 30000) {
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let timer = null;
+    try {
+      const res = await Promise.race([
+        fetchImpl(url, { credentials: 'include', signal: controller ? controller.signal : undefined }),
+        new Promise((_, reject) => { timer = setTimeout(() => { try { if (controller) controller.abort(); } catch { /* ignore */ } reject(new Error('分片拉取超时')); }, timeoutMs); }),
+      ]);
+      if (!res.ok) throw new Error(`分片拉取失败 HTTP ${res.status}`);
+      return await res.arrayBuffer();
+    } catch (e) { lastErr = e; } finally { if (timer) clearTimeout(timer); }
+  }
+  throw lastErr || new Error('分片拉取失败');
 }
 
 // 并发拉分片并保持顺序，onProgress(done, total)。
@@ -55,15 +85,61 @@ async function fetchSegments(urls, fetchImpl, onProgress) {
   async function worker() {
     while (next < urls.length) {
       const i = next++;
-      const res = await fetchImpl(urls[i], { credentials: 'include' });
-      if (!res.ok) throw new Error(`分片拉取失败 HTTP ${res.status}`);
-      bufs[i] = await res.arrayBuffer();
+      bufs[i] = await fetchBuf(urls[i], fetchImpl);
       done += 1;
       if (typeof onProgress === 'function') onProgress(done, urls.length);
     }
   }
   await Promise.all(Array.from({ length: Math.min(4, urls.length) }, () => worker()));
   return bufs;
+}
+
+// mux.js 转封装产物的 mvhd/tkhd 时长是占位值（ffprobe 会报出几万秒），
+// 工具侧看起来像文件损坏。按清单 EXTINF 总时长回写（固定偏移字段）。
+export async function patchMp4Durations(blob, seconds) {
+  if (!blob || !Number.isFinite(seconds) || seconds <= 0) return blob;
+  try {
+    const buf = await blob.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    const view = new DataView(buf);
+    const typeAt = (off) => String.fromCharCode(bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]);
+    let movieTimescale = 0;
+    let movieDuration = 0;
+    for (let i = 0; i + 8 < bytes.length; i += 1) {
+      if (typeAt(i) !== 'mvhd') continue;
+      const c = i + 4; // 内容起点（跳过 type，size 在 type 前 4 字节）
+      const version = bytes[c];
+      if (version === 1) {
+        movieTimescale = view.getUint32(c + 20);
+        if (movieTimescale > 0 && movieTimescale <= 1000000) {
+          movieDuration = Math.round(seconds * movieTimescale);
+          view.setUint32(c + 24, Math.floor(movieDuration / 4294967296));
+          view.setUint32(c + 28, movieDuration % 4294967296);
+        }
+      } else if (version === 0) {
+        movieTimescale = view.getUint32(c + 12);
+        if (movieTimescale > 0 && movieTimescale <= 1000000) {
+          movieDuration = Math.round(seconds * movieTimescale);
+          view.setUint32(c + 16, movieDuration);
+        }
+      }
+      break;
+    }
+    if (movieTimescale && movieDuration) {
+      for (let i = 0; i + 8 < bytes.length; i += 1) {
+        if (typeAt(i) !== 'tkhd') continue;
+        const c = i + 4;
+        const version = bytes[c];
+        if (version === 1) {
+          view.setUint32(c + 28, Math.floor(movieDuration / 4294967296));
+          view.setUint32(c + 32, movieDuration % 4294967296);
+        } else if (version === 0) {
+          view.setUint32(c + 20, movieDuration);
+        }
+      }
+    }
+    return new Blob([buf], { type: 'video/mp4' });
+  } catch { return blob; }
 }
 
 // TS 分片 → MP4 Blob（mux.js）。muxjs 由面板页以经典脚本预先载入为全局。
@@ -94,18 +170,35 @@ export async function mergeHlsToMp4(url, opts = {}) {
   const muxjs = opts.muxjs || (typeof window !== 'undefined' ? window.muxjs : undefined);
   let text = await fetchText(url, fetchImpl);
   let parsed = parsePlaylist(text, url);
+  let audioParsed = null;
   if (parsed.type === 'master') {
     const variant = parsed.variants[0];
+    const audio = variant.audioGroup ? (parsed.audios || []).find((a) => a.groupId === variant.audioGroup) : null;
     text = await fetchText(variant.url, fetchImpl);
     parsed = parsePlaylist(text, variant.url);
+    if (audio) {
+      // 外挂音轨必须一起合：只合视频轨会交付一个没声音的 MP4。
+      audioParsed = parsePlaylist(await fetchText(audio.url, fetchImpl), audio.url);
+      if (audioParsed.type !== 'media') audioParsed = null;
+    }
   }
-  if (parsed.encrypted) throw new Error('这个视频是加密的（AES），无法在线合并');
-  if (parsed.byteRange) throw new Error('这个播放列表用字节范围分片，无法在线合并');
+  if (parsed.encrypted || (audioParsed && audioParsed.encrypted)) throw new Error('这个视频是加密的（AES），无法在线合并');
+  if (parsed.byteRange || (audioParsed && audioParsed.byteRange)) throw new Error('这个播放列表用字节范围分片，无法在线合并');
+  if (parsed.live || (audioParsed && audioParsed.live)) throw new Error('这是直播流，没有结束标记，无法在线合并');
   const bufs = await fetchSegments(parsed.segments, fetchImpl, opts.onProgress);
+  let audioBufs = null;
+  if (audioParsed) {
+    if (audioParsed.mapUri) throw new Error('fMP4 外挂音轨暂不支持合并（只合视频会没声音）');
+    audioBufs = await fetchSegments(audioParsed.segments, fetchImpl);
+    if (!audioBufs.length || new Uint8Array(audioBufs[0])[0] !== 0x47) {
+      throw new Error('外挂音轨不是 TS 格式，无法在线合并（只合视频会没声音）');
+    }
+  }
   // fMP4（有 EXT-X-MAP 初始化段，或分片本身是 MP4 box）：转封装不适用，
   // 初始化段 + 分片原样拼接即是完整 MP4。
   const boxType = (b) => { const h = new Uint8Array(b.slice(0, 8)); return String.fromCharCode(h[4], h[5], h[6], h[7]); };
   if (parsed.mapUri || ['ftyp', 'styp', 'moof', 'sidx'].includes(boxType(bufs[0]))) {
+    if (audioBufs) throw new Error('fMP4 外挂音轨暂不支持合并（只合视频会没声音）');
     const parts = [];
     if (parsed.mapUri) {
       const res = await fetchImpl(parsed.mapUri, { credentials: 'include' });
@@ -115,6 +208,16 @@ export async function mergeHlsToMp4(url, opts = {}) {
     parts.push(...bufs);
     return { blob: new Blob(parts, { type: 'video/mp4' }), duration: parsed.duration, segments: parsed.segments.length, passthrough: true };
   }
-  const blob = await transmuxToMp4(bufs, muxjs);
+  // 音视频分片交错喂给同一个 Transmuxer（mux.js 按 PID 分轨 remux）。
+  let feed = bufs;
+  if (audioBufs) {
+    feed = [];
+    const n = Math.max(bufs.length, audioBufs.length);
+    for (let i = 0; i < n; i += 1) {
+      if (bufs[i]) feed.push(bufs[i]);
+      if (audioBufs[i]) feed.push(audioBufs[i]);
+    }
+  }
+  const blob = await patchMp4Durations(await transmuxToMp4(feed, muxjs), parsed.duration);
   return { blob, duration: parsed.duration, segments: parsed.segments.length };
 }

@@ -171,6 +171,9 @@ test('snapshot gate: real videos keep their button', () => {
   const v = document.createElement('video');
   Object.defineProperty(v, 'clientWidth', { value: 400, configurable: true });
   Object.defineProperty(v, 'clientHeight', { value: 225, configurable: true });
+  // v0.1.36：已知播放器分支不再绕过时长门控（直播流 duration=Infinity
+  // 必须拒），点播主视频在元数据到达后 duration 为有限值。
+  Object.defineProperty(v, 'duration', { value: 100, configurable: true });
   wrap.appendChild(v);
   assert.equal(isButtonWorthy(v), true, 'inside a known player');
   document.body.innerHTML = '';

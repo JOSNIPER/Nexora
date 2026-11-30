@@ -235,6 +235,9 @@ function isExcluded(el) {
   // 重新收集它、比对内容指纹，内容变了（帖子展开）才重翻。
   if (isVisuallyHidden(el) && !el.hasAttribute('data-nexora-orig') && !el.hasAttribute('data-nexora-blocked-orig')) return true;
   if (el.closest('[data-nexora-tr], [data-nexora-inline], [data-nexora-repl], [data-nexora-loading], [contenteditable="true"], script, style, noscript')) return true;
+  // 后代里已有译文克隆/行内替换的元素本身也不再作单元：增量遍把外层 <a>
+  // 当新单元时，它快照到的已是译文，还原时会把译文当原文写回（残留）。
+  if (el.querySelector && el.querySelector('[data-nexora-repl], [data-nexora-tr]')) return true;
   // 无障碍专用子树镜像可见文本，翻译它们只会重复内容。
   if (el.closest('[aria-hidden="true"], [hidden]')) return true;
   const cls = typeof el.className === 'string' ? el.className : '';
@@ -536,11 +539,21 @@ export function renderBlockUnit(unit, translated) {
   // 覆盖：克隆顶替原文的位置、原文隐藏，布局里始终只有一个元素。
   const out = document.createElement(el.tagName);
   out.setAttribute('data-nexora-tr', '');
-  out.className = el.className || '';
-  // 被 slot 分发的元素（如 Reddit 正文容器）：克隆不带 slot 就不会被
-  // 投影显示，译文等于没出现——这是「翻了但看不见」的一类根源。
-  const slotName = el.getAttribute && el.getAttribute('slot');
-  if (slotName) out.setAttribute('slot', slotName);
+  // 全量拷原文属性：只拷 class 会丢 colspan/rowspan（表格列跨）、title、
+  // aria-*/role 与站点靠属性选择器挂的样式；slot 也在其中（被 slot 分发
+  // 的元素克隆不带 slot 就不会被投影显示，译文等于没出现）。跳过自有
+  // 标记；style 单独合并（原文 inline + 下面的可读色覆盖）。
+  if (el.attributes) {
+    for (const attr of [...el.attributes]) {
+      if (attr.name.startsWith('data-nexora-')) continue;
+      if (attr.name === 'style' || attr.name === 'id') continue; // id 留原文唯一一份
+      try { out.setAttribute(attr.name, attr.value); } catch { /* ignore */ }
+    }
+  }
+  // id 不迁移：留在原文上。迁走后页面自己的脚本按 id 更新内容（如展开
+  // 长帖）会写进克隆、原文指纹不变，增量遍永远不重翻——比锚点失效更伤。
+  const origStyle = el.getAttribute && el.getAttribute('style');
+  if (origStyle) out.setAttribute('style', origStyle);
   out.setAttribute('dir', 'auto');
   try {
     out.style.color = readableColor(getComputedStyle(textBearingEl(el)).color, effectiveBackground(el));
@@ -786,16 +799,20 @@ async function translatePageInner(settings, doc = (typeof document !== 'undefine
   if (engine === 'google') {
     // 免费引擎逐片请求、三路并发：没有协议可漂移，结果逐单元落地。
     let gi = 0;
+    let lastGoogleError = null;
     const gWorker = async () => {
       while (gi < pending.length) {
         const u = pending[gi]; gi += 1;
         try {
           const text = await googleTranslateUnit(u.text, u.targetCode, undefined, pieceCache);
           applyResult(u, { text, abusive: false });
-        } catch (e) { console.warn('[Nexora] google translate failed for a unit', e); }
+        } catch (e) { lastGoogleError = e; console.warn('[Nexora] google translate failed for a unit', e); }
       }
     };
     await Promise.all([gWorker(), gWorker(), gWorker()]);
+    // 全部落空必须抛给调用方：否则面板按成功路径显示「已开启」，用户
+    // 以为在翻、其实引擎全挂了（与 AI 分支同纪律）。
+    if (!applied.size && pending.length && lastGoogleError) throw lastGoogleError;
   } else {
     let seq = 0;
     let lastBatchError = null;

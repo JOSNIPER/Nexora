@@ -40,28 +40,57 @@ export function formatSize(bytes) {
   return `${(n / 1024 / 1024 / 1024).toFixed(2)}GB`;
 }
 
-export function classifyResource(url, contentType) {
+export function classifyResource(url, contentType, hint) {
   if (!url || typeof url !== 'string') return null;
   if (url.startsWith('blob:') || url.startsWith('data:')) return null;
   let pathname = url;
   let params = null;
   try { const u = new URL(url); pathname = u.pathname; params = u.searchParams; } catch { /* keep raw */ }
-  const lower = url.toLowerCase();
   const base = { url, name: nameForUrl(url) };
-  // 流媒体清单可藏在 URL 任意位置（签名 CDN 链接）。
-  if (lower.includes('.m3u8')) return { ...base, ext: 'm3u8', format: 'm3u8', kind: 'stream' };
-  if (lower.includes('.mpd')) return { ...base, ext: 'mpd', format: 'dash', kind: 'stream' };
+  const pathLower = pathname.toLowerCase();
+  // TypeScript 声明文件（.d.ts）不是 TS 视频分段。
+  if (pathLower.endsWith('.d.ts')) return null;
+  // 清单只认路径结尾：?url= 里藏着别人 m3u8 的普通页面不是流。
+  if (pathLower.endsWith('.m3u8')) return { ...base, ext: 'm3u8', format: 'm3u8', kind: 'stream' };
+  if (pathLower.endsWith('.mpd')) return { ...base, ext: 'mpd', format: 'dash', kind: 'stream' };
+  // 播放端点把清单名放在参数里（play?file=x.m3u8）也算流；但参数值是
+  // 完整 URL 的（player?url=https://…/a.m3u8）是嵌入播放页，不是流本身。
+  if (params) {
+    for (const v of params.values()) {
+      if (v.includes('://')) continue;
+      if (/\.m3u8$/i.test(v)) return { ...base, ext: 'm3u8', format: 'm3u8', kind: 'stream' };
+      if (/\.mpd$/i.test(v)) return { ...base, ext: 'mpd', format: 'dash', kind: 'stream' };
+    }
+  }
   // 分段播放器（如 YouTube）用 mime 参数而非扩展名暴露媒体，那些是流分段。
   // 保留完整 mime（列表里要分清视频分段/音频分段），itag 也进名字——
   // 否则一列条目全叫 videoplayback，根本分不清谁是谁。
   const mime = params ? String(params.get('mime') || '').toLowerCase() : '';
   if (mime.startsWith('video/') || mime.startsWith('audio/')) {
-    const subtype = mime.split('/')[1] || 'stream';
+    // subtype 带参数（video/mp4; codecs="..."）时只取类型本体，否则
+    // 扩展名和文件名会被 codecs 串污染。
+    const subtype = (mime.split('/')[1] || 'stream').split(';')[0].trim();
     const itag = params.get('itag');
     return { ...base, name: itag ? `${base.name} (itag ${itag})` : base.name, ext: subtype, format: subtype, kind: 'segment', mime };
   }
   const ext = (pathname.split('.').pop() || '').toLowerCase().split(/[?#]/)[0];
-  const kind = EXT_TYPES[ext];
+  let kind = EXT_TYPES[ext];
+  if (ext === 'ts' && kind) {
+    // .ts 也是普通源码文件（lodash.ts 之类）：只有真媒体才收——响应类型
+    // 是 video/mp2t，或文件名带数字（seg01/chunk-2/时间戳，真实分片常态）。
+    const stem = (pathname.split('/').pop() || '').replace(/\.ts$/i, '');
+    // 线索三选一：响应类型 mp2t / 加载方是媒体或网络请求（performance
+    // initiatorType）/ 文件名带数字。script 标签加载的 .ts 一定是源码。
+    let isMediaTs = true;
+    if (hint !== undefined && hint !== null) {
+      // 有加载方线索（performance initiatorType）时以它为准：
+      // script/link 加载的 .ts 是源码；fetch/媒体加载的才是分片。
+      isMediaTs = ['media', 'video', 'audio', 'fetch', 'xmlhttprequest'].includes(String(hint))
+        || (/\d/.test(stem) && String(hint) === 'other');
+    }
+    if (contentType && String(contentType).toLowerCase().includes('mp2t')) isMediaTs = true;
+    if (!isMediaTs) kind = undefined;
+  }
   if (kind) return { ...base, ext, format: ext === 'mpd' ? 'dash' : ext, kind };
   const byMime = classifyByMime(contentType);
   if (byMime) return { ...base, ...byMime };
@@ -94,12 +123,19 @@ export function collectMedia(doc) {
       if (Object.keys(meta).length) elMeta.set(u, meta);
     });
   }
+  const hinted = [];
   try {
     if (typeof performance !== 'undefined' && performance.getEntriesByType) {
-      for (const e of performance.getEntriesByType('resource')) if (e.name) urls.push(e.name);
+      for (const e of performance.getEntriesByType('resource')) {
+        if (!e.name) continue;
+        const r = classifyResource(e.name, undefined, e.initiatorType);
+        if (r) hinted.push(r);
+      }
     }
   } catch { /* ignore */ }
-  return dedupeResources(urls).map((r) => (elMeta.has(r.url) ? { ...r, ...elMeta.get(r.url) } : r));
+  const byUrl = new Map();
+  for (const r of [...dedupeResources(urls), ...hinted]) if (!byUrl.has(r.url)) byUrl.set(r.url, r);
+  return [...byUrl.values()].map((r) => (elMeta.has(r.url) ? { ...r, ...elMeta.get(r.url) } : r));
 }
 
 export function observeMedia(onFound) {

@@ -85,8 +85,9 @@ test('loading: overlapping translate runs never render a unit twice', async () =
 test('loading: failed requests leave no spinner behind', async () => {
   const doc = fixture('<p>Some English paragraph that will fail to translate.</p>');
   globalThis.fetch = async () => { throw new Error('network down'); };
-  const r = await translatePage(settings, doc);
-  assert.equal(r.translated, 0);
+  // v0.1.36 契约：全部请求失败必须 reject 给调用方（面板才能报错），
+  // 不再假装成功 resolve；加载圈仍须在 finally 里清干净。
+  await assert.rejects(() => translatePage(settings, doc), /network down/);
   assert.equal(doc.querySelectorAll('[data-nexora-loading]').length, 0, 'spinner cleaned up on failure');
 });
 

@@ -2,7 +2,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
-import { generateSelector, isSafeSelector, cssEscape } from '../src/features/hider/hider.js';
+import { generateSelector, isSafeSelector, cssEscape, PRESET_SELECTORS } from '../src/features/hider/hider.js';
 import { nextRate, toggleRate, clampRate, isEditableTarget, speedKeyAction, shouldHandleSpeedKey } from '../src/features/video/speed.js';
 import { classifyResource, dedupeResources } from '../src/features/media/sniffer.js';
 import { skeletonKey, stripTokenLiterals, dropStrayTokens, ensureFinalPunctuation, detectUnitLang, unitTargetFor, effectiveEngine, contrastRatio, readableColor, parseColor } from '../src/features/translate/translate.js';
@@ -23,6 +23,10 @@ test('hider: selector generation from descriptor', () => {
   assert.equal(isSafeSelector('body, div'), false);
   assert.equal(isSafeSelector('html *'), false);
   assert.equal(isSafeSelector('div.foo'), true);
+  // v0.1.36：属性选择器里的 *= 不是通配——预置规则四条必须全过安全闸
+  //（v0.1.35 的闸误杀了其中三条）。
+  assert.equal(isSafeSelector('[class*="ad-banner"]'), true);
+  assert.ok(PRESET_SELECTORS.every((x) => isSafeSelector(x)), 'all preset selectors pass the safety gate');
   assert.equal(generateSelector({ tagName: 'SPAN', classList: ['price', 'big'] }), 'span.price.big');
   assert.equal(
     generateSelector({ tagName: 'P', classList: [], nthOfType: 2, parent: { tagName: 'DIV', id: 'main', classList: [] } }),
@@ -155,7 +159,7 @@ test('translate: dropped final punctuation is restored (user-reported)', () => {
 test('manifest: floating window with Alt+N toggle, no side panel, version 0.1.25', async () => {
   const { readFile } = await import('node:fs/promises');
   const m = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
-  assert.equal(m.version, '0.1.35');
+  assert.equal(m.version, '0.1.36');
   assert.equal(m.side_panel, undefined);
   assert.ok(!m.permissions.includes('sidePanel'));
   assert.equal(m.action.default_popup, undefined);
@@ -269,4 +273,19 @@ test('detectUnitLang: short Latin word leniency only when opted in', () => {
   assert.equal(detectUnitLang('Bravo!', 'zh-CN', { shortLatinWord: true }), 'en');
   assert.equal(detectUnitLang('Shorts', 'zh-CN', { shortLatinWord: true }), 'zh');
   assert.equal(detectUnitLang('News', 'zh-CN', { shortLatinWord: true }), 'zh');
+});
+
+test('zhconvert majority readings + google chunking (v0.1.36)', async () => {
+  const { toTraditional } = await import('../src/features/translate/zhconvert.js');
+  // 多数义项优先：只/制在常用词里不变，饥用飢不用饑。
+  assert.equal(toTraditional('只能'), '只能');
+  assert.equal(toTraditional('制度'), '制度');
+  assert.equal(toTraditional('饥饿'), '飢餓');
+  assert.equal(toTraditional('种类'), '種類');
+  assert.equal(toTraditional('团队'), '團隊');
+  const { splitForGoogle } = await import('../src/features/translate/google.js');
+  const long = '这是一个句子。'.repeat(200);
+  const parts = splitForGoogle(long);
+  assert.ok(parts.length > 1 && parts.every((p) => p.length <= 800));
+  assert.equal(parts.join(''), long);
 });

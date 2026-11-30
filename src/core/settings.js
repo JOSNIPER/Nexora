@@ -70,12 +70,22 @@ export async function loadSettings() {
   }
 }
 
-export async function saveSettings(patch) {
+// 保存串行化：读-合并-写不是原子的，两个并发保存读到同一旧快照会互相
+// 覆盖（后写者抹掉先写者的改动）。排队逐个执行。
+let saveChain = Promise.resolve();
+export function saveSettings(patch) {
+  const run = saveChain.then(() => saveSettingsInner(patch));
+  saveChain = run.catch(() => {});
+  return run;
+}
+
+async function saveSettingsInner(patch) {
   const next = mergeSettings(await loadSettings(), patch || {});
   const area = storageArea();
   if (area) {
-    try { await area.set({ nexoraSettings: next }); }
-    catch (err) { console.warn('[Nexora] saveSettings failed', err); }
+    // 写失败必须抛：吞掉异常向上层报成功，设置页会显示「存好了」，
+    // 刷新后配置却没了（配额满 QUOTA_BYTES 时真实发生）。
+    await area.set({ nexoraSettings: next });
   }
   return next;
 }

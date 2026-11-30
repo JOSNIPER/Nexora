@@ -13,7 +13,7 @@ All settings — including any API keys you enter for AI translation providers �
 When you translate a page, the page text needed for that translation is sent directly from your browser to the translation engine you selected:
 
 - the Google Translate free endpoint, if you use the built-in Google engine; or
-- the AI provider endpoints you configured yourself, using your own API keys.
+- the AI provider endpoints you configured yourself, using your own API keys. AI translation requests are sent from the extension's background service worker directly to your provider — never from the web page's context — so the site you are browsing is not revealed to the provider as the request origin, and your API key is not sent to web pages.
 
 This is the same data any translation tool must send to do its job. Nexora sends it only when you translate (manually, or on sites where you enabled auto-translate), and to no other destination.
 

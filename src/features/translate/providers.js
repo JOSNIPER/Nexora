@@ -18,7 +18,9 @@ export function orderedProviders(settings) {
 }
 
 export function usableProviders(settings) {
-  return orderedProviders(settings).filter((p) => p.apiKey);
+  // 中转模式下内容脚本拿到的是脱敏设置（Key 在 background 手里），
+  // 不能按本地 Key 有无过滤，否则配好的服务会被误判「还没配」。
+  return orderedProviders(settings).filter((p) => (chatTransport ? Boolean(p && p.id) : Boolean(p && p.apiKey)));
 }
 
 const NO_PROVIDER = '还没配翻译服务：先去设置页填接口地址、模型和 API Key。';
@@ -29,9 +31,18 @@ const NO_PROVIDER = '还没配翻译服务：先去设置页填接口地址、�
  * 根源）。超时后抛错，让顶替与重试按既有路径走。 */
 export const REQUEST_TIMEOUT_MS = 20000;
 
+// 传输层：内容脚本里不能直连供应商——MV3 下内容脚本的跨域请求等同
+// 页面源：受网页 CORS 约束（本地 Ollama 等端点在任何站点都会失败），且
+// 会把正在浏览的站点以 Origin 形式发给供应商。内容脚本启动时经
+// setChatTransport 注入「经 background 中转」的实现：请求从扩展源发出，
+// API Key 由 background 按 providerId 查自己的设置，页面侧拿不到明文。
+let chatTransport = null;
+export function setChatTransport(fn) { chatTransport = typeof fn === 'function' ? fn : null; }
+
 /** fetchImpl 可注入（测试用）。 */
 export async function callChatModel(provider, messages, fetchImpl, timeoutMs = REQUEST_TIMEOUT_MS) {
   if (!provider) throw new Error(NO_PROVIDER);
+  if (chatTransport && !fetchImpl) return chatTransport(provider, messages, timeoutMs);
   if (!provider.apiKey) throw new Error('这个服务还没填 API Key（存在本机设置里）。');
   if (!provider.baseURL) throw new Error('这个服务还没填接口地址。');
   const doFetch = fetchImpl || (typeof fetch !== 'undefined' ? fetch : null);

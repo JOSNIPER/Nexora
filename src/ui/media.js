@@ -79,10 +79,7 @@ async function refreshMedia() {
         if ((old[k] === undefined || old[k] === '') && r[k] !== undefined && r[k] !== '') old[k] = r[k];
       }
     };
-    try {
-      const data = await sendAction('media-list');
-      if (data && Array.isArray(data.resources)) data.resources.forEach(put);
-    } catch { /* background 那路可能还有 */ }
+    let pausedKnown = false;
     try {
       const id = await resolveTab();
       try { const t = await chrome.tabs.get(id); if (t && t.title) mediaPageTitle = t.title; } catch { /* ignore */ }
@@ -90,8 +87,17 @@ async function refreshMedia() {
       if (res && res.ok && res.data) {
         if (Array.isArray(res.data.resources)) res.data.resources.forEach(put);
         mediaPaused = Boolean(res.data.paused);
+        pausedKnown = true;
       }
     } catch { /* 只用实时扫描 */ }
+    // 暂停捕捉时内容脚本通道也必须停：否则页面侧嗅探的新资源照样并进
+    // 列表，「暂停」形同虚设（background 那路早已停了）。
+    if (!(pausedKnown && mediaPaused)) {
+      try {
+        const data = await sendAction('media-list');
+        if (data && Array.isArray(data.resources)) data.resources.forEach(put);
+      } catch { /* background 那路可能还有 */ }
+    }
     // 可直接下载/播放的排前面，分段沉底——否则 YouTube/B 站一打开就是
     // 满屏分段，真正的视频文件反而找不到。
     const KIND_RANK = { video: 0, audio: 1, stream: 2, segment: 3 };
@@ -348,7 +354,9 @@ $('mc-rate-up').addEventListener('click', () => { const v = mcVideos[mcIndex]; i
 $('mc-mute').addEventListener('click', () => mcCommand('mute'));
 $('mc-loop').addEventListener('click', () => mcCommand('loop'));
 $('mc-pip').addEventListener('click', () => mcCommand('pip'));
-$('mc-fs').addEventListener('click', () => mcCommand('fullscreen'));
+// 全屏不发命令：经消息转发的 requestFullscreen 没有用户激活、浏览器
+// 必拒。点了一律给说明，让用户去页面播放器里全屏。
+$('mc-fs').addEventListener('click', () => setStatus('全屏请在页面播放器里操作（浏览器不许扩展代劳）'));
 $('mc-snap').addEventListener('click', async () => { const ok = await mcCommand('snap'); if (ok) setStatus('已截图（看浏览器下载）'); });
 $('mc-seek').addEventListener('change', (e) => mcCommand('seek', Number(e.target.value)));
 $('mc-volume').addEventListener('input', (e) => mcCommand('volume', Number(e.target.value) / 100));

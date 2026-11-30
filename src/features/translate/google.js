@@ -15,7 +15,27 @@ export function parseGtxResponse(data) {
 
 export const GOOGLE_TIMEOUT_MS = 15000;
 
-export async function googleTranslateText(text, targetCode, fetchImpl, timeoutMs = GOOGLE_TIMEOUT_MS) {
+/** 按句切块：整段塞 GET 的 URL 有长度上限，长段落会被网关拒绝。
+ * 每块 ≤800 字符、在句末标点处断开（中英标点都认），无标点时硬切。 */
+export function splitForGoogle(text, max = 800) {
+  const s = String(text || '');
+  if (s.length <= max) return [s];
+  const parts = [];
+  let rest = s;
+  while (rest.length > max) {
+    let cut = -1;
+    for (let i = Math.min(max, rest.length) - 1; i >= Math.floor(max * 0.4); i -= 1) {
+      if ('。！？.!?；;\n'.includes(rest[i])) { cut = i + 1; break; }
+    }
+    if (cut < 0) cut = max;
+    parts.push(rest.slice(0, cut));
+    rest = rest.slice(cut);
+  }
+  if (rest) parts.push(rest);
+  return parts;
+}
+
+async function googleTranslateChunk(text, targetCode, fetchImpl, timeoutMs) {
   const doFetch = fetchImpl || (typeof fetch !== 'undefined' ? fetch : null);
   if (!doFetch) throw new Error('fetch is unavailable in this context');
   const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(googleTl(targetCode))}&dt=t&q=${encodeURIComponent(text)}`;
@@ -58,5 +78,13 @@ export async function googleTranslateUnit(tokenText, targetCode, fetchImpl, cach
     }
     out.push(hit);
   }
+  return out.join('');
+}
+
+export async function googleTranslateText(text, targetCode, fetchImpl, timeoutMs = GOOGLE_TIMEOUT_MS) {
+  const parts = splitForGoogle(text);
+  if (parts.length === 1) return googleTranslateChunk(parts[0], targetCode, fetchImpl, timeoutMs);
+  const out = [];
+  for (const p of parts) out.push(await googleTranslateChunk(p, targetCode, fetchImpl, timeoutMs));
   return out.join('');
 }
