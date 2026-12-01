@@ -28,6 +28,34 @@ const BATCH_UNITS = 10;
 
 const pageState = { active: false, blocked: 0 };
 const cache = new Map(); // 骨架键 -> 译文
+
+// 跨页面持久缓存：同一文本在新页面里不用再发请求——侧边栏/导航这类
+// 全站不变的界面文本，用户每开一个新页面都要等它们重翻一遍（实报）。
+// 键已含引擎/目标语言/简繁/屏蔽位，设置变了不会串味。写入节流合并，
+// 容量与内存缓存同一上限（2000 条 FIFO）。
+const TX_STORE_KEY = 'nexoraTxCacheV1';
+let txPersistTimer = null;
+function persistTxCache() {
+  if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) return;
+  if (txPersistTimer) return;
+  txPersistTimer = setTimeout(() => {
+    txPersistTimer = null;
+    try { chrome.storage.local.set({ [TX_STORE_KEY]: [...cache.entries()] }); } catch { /* 存储失败不影响翻译 */ }
+  }, 1500);
+}
+export async function hydrateTxCache() {
+  if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) return 0;
+  try {
+    const got = await chrome.storage.local.get(TX_STORE_KEY);
+    const entries = got && got[TX_STORE_KEY];
+    if (Array.isArray(entries)) {
+      for (const pair of entries) {
+        if (Array.isArray(pair) && typeof pair[0] === 'string' && typeof pair[1] === 'string' && !cache.has(pair[0])) cache.set(pair[0], pair[1]);
+      }
+    }
+  } catch { /* 读不到就当空缓存 */ }
+  return cache.size;
+}
 const pieceCache = new Map(); // Google 引擎：同页重复的文本片段
 let processedEls = new WeakSet();
 let processedText = new WeakMap(); // el -> 已译原文的骨架键（内容变化检测）
@@ -807,6 +835,7 @@ async function translatePageInner(settings, doc = (typeof document !== 'undefine
     if (String(u.targetCode).startsWith('zh')) fixed = convertScript(fixed, cfg.chineseScript || 'off');
     cache.set(u.key, fixed);
     if (cache.size > 2000) cache.delete(cache.keys().next().value);
+    persistTxCache();
     try {
       if (u.tier === 'inline') renderInlineUnit(u, fixed); else renderBlockUnit(u, fixed);
       done += 1;
@@ -923,10 +952,10 @@ export function expandTruncatedPosts(doc = document) {
 
 function scheduleAutoPass(settings, doc) {
   if (!autoState.on) return;
-  // 看门狗：某一遍卡死超过 120 秒（请求层已有超时，这里是最后防线），
+  // 看门狗：某一遍卡死超过 45 秒（请求层超时 20 秒＋重试一轮的上限，这里是最后防线），
   // 强制清掉运行标志让后续遍能进来——否则标志永远占着，整页再也不翻，
   // 且不留任何报错。卡死遍迟到的结果由 epoch 与渲染幂等兜底。
-  if (autoState.running && autoState.runningSince && Date.now() - autoState.runningSince > 120000) {
+  if (autoState.running && autoState.runningSince && Date.now() - autoState.runningSince > 45000) {
     console.warn('[Nexora] auto translate pass watchdog: forcing reset of a stuck pass');
     autoState.running = false;
     autoState.runningSince = 0;
@@ -945,6 +974,28 @@ function scheduleAutoPass(settings, doc) {
     autoState.runningSince = 0;
     scheduleAutoPass(settings, doc); // 本遍期间来的变化再补一遍
   }, 800);
+}
+
+/** 用户主动催翻（快捷键/右键）：已开启时立刻补一遍增量，而不是开关。 */
+export async function forceAutoPass(settings, doc = (typeof document !== 'undefined' ? document : null)) {
+  if (!doc) throw new Error('forceAutoPass requires a browser document');
+  if (!autoState.on) return { translated: 0, total: 0, notOn: true };
+  if (autoState.running && autoState.runningSince && Date.now() - autoState.runningSince > 45000) {
+    autoState.running = false;
+    autoState.runningSince = 0;
+  }
+  if (autoState.running) { scheduleAutoPass(settings, doc); return { translated: 0, total: 0, queued: true }; }
+  autoState.running = true;
+  autoState.runningSince = Date.now();
+  try {
+    observeAllRoots(doc);
+    expandTruncatedPosts(doc);
+    return await translatePage(settings, doc, { incremental: true, autoPass: true });
+  } finally {
+    autoState.running = false;
+    autoState.runningSince = 0;
+    scheduleAutoPass(settings, doc);
+  }
 }
 
 export async function startAutoTranslate(settings, doc = (typeof document !== 'undefined' ? document : null)) {

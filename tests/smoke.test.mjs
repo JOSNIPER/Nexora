@@ -159,7 +159,7 @@ test('translate: dropped final punctuation is restored (user-reported)', () => {
 test('manifest: floating window with Alt+N toggle, no side panel, version 0.1.25', async () => {
   const { readFile } = await import('node:fs/promises');
   const m = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
-  assert.equal(m.version, '0.1.37');
+  assert.equal(m.version, '0.1.38');
   assert.equal(m.side_panel, undefined);
   assert.ok(!m.permissions.includes('sidePanel'));
   assert.equal(m.action.default_popup, undefined);
@@ -315,4 +315,13 @@ test('free engine: Google unreachable falls back to Microsoft, sticky afterwards
   seen.length = 0;
   assert.equal(await g.freeTranslateText('Hello', 'zh-CN', fakeFetch), '微软译文');
   assert.ok(!seen.some((u) => u.includes('googleapis')), 'sticky: working channel goes first');
+});
+
+test('persistent tx cache hydrates from storage (v0.1.38)', async () => {
+  const store = new Map([['nexoraTxCacheV1', [['ai\u0001Simplified Chinese\u0001off\u00010\u0001Hello', '你好']]]]);
+  globalThis.chrome = { storage: { local: { get: async (k) => ({ [k]: store.get(k) }), set: async () => {} } } };
+  try {
+    const tr = await import('../src/features/translate/translate.js');
+    assert.ok((await tr.hydrateTxCache()) >= 1, 'hydrated entries counted');
+  } finally { delete globalThis.chrome; }
 });

@@ -213,7 +213,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
     chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       try {
         if (!tab || !tab.id) return;
-        const action = { 'nexora-translate': 'translate', 'nexora-hide': 'pick-hide', 'nexora-translate-input': 'translate-input' }[info.menuItemId];
+        const action = { 'nexora-translate': 'translate-hotkey', 'nexora-hide': 'pick-hide', 'nexora-translate-input': 'translate-input' }[info.menuItemId];
         if (action) await sendToTab(tab.id, action);
       } catch (err) { console.warn('[Nexora] context menu action failed', err); }
     });
@@ -252,7 +252,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
         // currentWindow 就是它自己，消息会发给 popup 页、静默失败。
         const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
         const [tab] = await chrome.tabs.query({ active: true, windowId: win ? win.id : chrome.windows.WINDOW_ID_CURRENT });
-        if (tab && tab.id) await sendToTab(tab.id, 'translate-toggle');
+        if (tab && tab.id) await sendToTab(tab.id, 'translate-hotkey');
       } catch (err) { console.warn('[Nexora] command failed', err); }
     });
   } catch (err) {

@@ -106,6 +106,11 @@ async function refreshMedia() {
     mediaAll = [...byUrl.values()].sort((a, b) => (KIND_RANK[a.kind] ?? 9) - (KIND_RANK[b.kind] ?? 9));
     for (const u of [...mediaSelected]) if (!byUrl.has(u)) mediaSelected.delete(u);
     $('media-count').textContent = String(mediaAll.length);
+    const summary = $('media-summary');
+    if (summary) {
+      const n = (k) => mediaAll.filter((x) => x.kind === k).length;
+      summary.textContent = `完整视频 ${n('video')} · 音频 ${n('audio')} · 播放列表 ${n('stream')} · 分段 ${n('segment')}（分段不能单独播放）`;
+    }
     const mseHint = $('media-mse-hint');
     if (mseHint) mseHint.hidden = !(mediaAll.length > 0 && mediaAll.every((x) => x.kind === 'segment'));
     $('media-pause').textContent = mediaPaused ? '继续捕捉' : '暂停捕捉';
@@ -155,7 +160,7 @@ function mediaRow(r) {
   const sub = document.createElement('div');
   sub.className = 'media-sub';
   const segKind = r.kind === 'segment' && r.mime ? (r.mime.startsWith('audio/') ? '音频分段' : '视频分段') : '';
-  sub.textContent = [segKind, r.format || r.ext || '', formatSize(r.size), r.duration ? fmtTime(r.duration) : '', (r.vw && r.vh) ? `${r.vw}x${r.vh}` : ''].filter(Boolean).join(' · ');
+  sub.textContent = [segKind, r.format || r.ext || '', formatSize(r.size), r.duration ? fmtTime(r.duration) : '', (r.vw && r.vh) ? `${r.vw}x${r.vh}` : '', r.kind === 'segment' ? '分段不能单独播放' : ''].filter(Boolean).join(' · ');
   main.append(name, sub);
   const btnPreview = document.createElement('button');
   btnPreview.className = 'mini'; btnPreview.type = 'button';
@@ -171,7 +176,18 @@ function mediaRow(r) {
   btnDl.className = 'mini'; btnDl.type = 'button';
   btnDl.textContent = mediaBusy.get(r.url) || '下载';
   btnDl.disabled = mediaBusy.has(r.url);
-  btnDl.addEventListener('click', () => downloadResource(r).catch((e) => setStatus(String(e.message || e), true)));
+  if (r.kind === 'segment' && segmentWarned.has(r.url)) btnDl.textContent = '仍要下载';
+  btnDl.addEventListener('click', () => {
+    // 分段不是完整文件：第一次点先讲清，确认了再下，免得用户拿着
+    // 一堆播不了的碎片一头雾水（实报）。
+    if (r.kind === 'segment' && !segmentWarned.has(r.url)) {
+      segmentWarned.add(r.url);
+      setStatus('这是分段文件：单独下载下来不能播放。要完整视频，请下「列表」（m3u8）那条合并，或下「视频」整文件；仍要这个分段就再点一次。', true);
+      renderMediaList();
+      return;
+    }
+    downloadResource(r).catch((e) => setStatus(String(e.message || e), true));
+  });
   row.append(check, tag, main, btnPreview, btnCopy, btnDl);
   if (mediaBusy.has(r.url)) {
     const btnCancel = document.createElement('button');
@@ -213,6 +229,23 @@ function mediaDetail(r) {
     p.className = 'media-detail-line';
     p.textContent = 'HLS 播放列表：点「下载」会在线合并成一个 MP4。主列表有多档清晰度时会先让你选。';
     d.appendChild(p);
+    const probe = document.createElement('p');
+    probe.className = 'media-detail-line';
+    probe.textContent = '正在读取这个列表的内容…';
+    d.appendChild(probe);
+    (async () => {
+      try {
+        const text = await (await fetch(r.url, { credentials: 'include' })).text();
+        const parsed = parsePlaylist(text, r.url);
+        if (!probe.isConnected) return;
+        if (parsed.type === 'master') {
+          const vs = parsed.variants.map((v) => variantLabel(v)).join(' / ');
+          probe.textContent = `主列表：${parsed.variants.length} 档清晰度${vs ? `（${vs}）` : ''}${parsed.audios && parsed.audios.length ? ' · 带独立音轨' : ''} · 总时长需看所选清晰度`;
+        } else {
+          probe.textContent = `播放列表：${parsed.segments.length} 个分片${parsed.duration ? ` · 总时长约 ${fmtTime(parsed.duration)}` : ''}${parsed.aesKey ? ' · AES-128 加密（可解密合并）' : ''}${parsed.encrypted ? ' · 内容保护加密（不可合并）' : ''}`;
+        }
+      } catch { if (probe.isConnected) probe.textContent = '列表内容读取失败（网络或防盗链）'; }
+    })();
     if (variantChoices && variantChoices.url === r.url) {
       const box = document.createElement('div');
       box.className = 'mc-btns';
@@ -283,9 +316,45 @@ async function downloadResource(r, variantUrl) {
     }
     return;
   }
-  await chrome.downloads.download({ url: r.url, filename: downloadName(r, r.ext) });
-  if (r.format === 'dash') setStatus('DASH 播放列表已下载（.mpd 本身不是视频，合并暂不支持）');
-  else setStatus(`开始下载：${r.name || r.url}`);
+  if (r.format === 'dash') {
+    await chrome.downloads.download({ url: r.url, filename: downloadName(r, r.ext) });
+    setStatus('DASH 播放列表已下载（.mpd 本身不是视频，合并暂不支持）');
+    return;
+  }
+  await downloadDirect(r);
+}
+
+const segmentWarned = new Set();
+
+// 直链文件先由本页 fetch 校验再落盘：裸 chrome.downloads 不带页面
+// 上下文，CDN 常回 403/登录页 HTML——文件一秒就「下载完成」却根本
+// 不是视频、播不了。校验拿到真文件才保存；服务器明确拒绝就报清
+// 楚，不把垃圾文件塞给用户。只有网络层失败才退回浏览器直下。
+async function downloadDirect(r) {
+  const name = downloadName(r, r.ext);
+  let res;
+  try {
+    res = await fetch(r.url, { credentials: 'include' });
+  } catch {
+    await chrome.downloads.download({ url: r.url, filename: name });
+    setStatus(`已用浏览器直接下载（内容未校验）：${name}`, true);
+    return;
+  }
+  if (!res.ok) { setStatus(`下载失败：服务器返回 HTTP ${res.status}（多半是防盗链或需要登录），没有保存文件`, true); return; }
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  if (ct.includes('text/html')) { setStatus('下载失败：服务器返回的是网页而不是媒体文件（多半被防盗链拦了），没有保存文件', true); return; }
+  const len = Number(res.headers.get('content-length') || 0);
+  if (len > 300 * 1024 * 1024) {
+    await chrome.downloads.download({ url: r.url, filename: name });
+    setStatus(`文件较大（${formatSize(len)}），已用浏览器直接下载：${name}`);
+    return;
+  }
+  const blob = await res.blob();
+  if (!blob.size) { setStatus('下载失败：文件是空的，没有保存', true); return; }
+  const blobUrl = URL.createObjectURL(blob);
+  await chrome.downloads.download({ url: blobUrl, filename: name });
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+  setStatus(`开始下载：${name}（${formatSize(blob.size)}）`);
 }
 
 async function downloadSelected() {

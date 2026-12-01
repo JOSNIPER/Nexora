@@ -42,7 +42,18 @@ export function setChatTransport(fn) { chatTransport = typeof fn === 'function' 
 /** fetchImpl 可注入（测试用）。 */
 export async function callChatModel(provider, messages, fetchImpl, timeoutMs = REQUEST_TIMEOUT_MS) {
   if (!provider) throw new Error(NO_PROVIDER);
-  if (chatTransport && !fetchImpl) return chatTransport(provider, messages, timeoutMs);
+  if (chatTransport && !fetchImpl) {
+    // 中转路径同样必须有超时：sendMessage 的 Promise 在 SW 被杀/响应
+    // 丢失时可能永不 settle，整批翻译会连同加载圈一起永久挂起——页面
+    // 半译、圈不消失、后续滚动增量遍被运行标志堵死、手动触发排在卡死
+    // 的运行后面毫无反应（用户实报，X 页面截图满屏残留的圈）。
+    let timer = null;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`Provider request timed out after ${timeoutMs}ms`)), timeoutMs);
+    });
+    try { return await Promise.race([chatTransport(provider, messages, timeoutMs), timeout]); }
+    finally { if (timer) clearTimeout(timer); }
+  }
   if (!provider.apiKey) throw new Error('这个服务还没填 API Key（存在本机设置里）。');
   if (!provider.baseURL) throw new Error('这个服务还没填接口地址。');
   const doFetch = fetchImpl || (typeof fetch !== 'undefined' ? fetch : null);

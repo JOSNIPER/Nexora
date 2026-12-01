@@ -98,6 +98,7 @@
 
     try {
       var tt = await load('src/features/translate/translate.js');
+      await tt.hydrateTxCache();
       var tc = settings.translate || {};
       // 只有「本站始终翻译」名单里的站才在打开时自动翻译，其余站点
       // 一律默认不译，等用户点「翻译此页」或按快捷键。
@@ -243,6 +244,15 @@
           case 'translate':
           case 'translate-toggle':
             return { ok: true, data: await toggleManualTranslate() };
+          case 'translate-hotkey': {
+            // 快捷键/右键的「翻译此页」：已开着时是催翻（立刻补一遍），
+            // 不是关掉——用户看到新内容没翻、按快捷键想让它翻，却把
+            // 翻译关了是最反直觉的结果（实报「没有任何动静」）。
+            var settings2 = (await getSettings()) || {};
+            var tt2 = await load('src/features/translate/translate.js');
+            if (tt2.isAutoActive()) return { ok: true, data: await tt2.forceAutoPass(settings2) };
+            return { ok: true, data: await toggleManualTranslate() };
+          }
           case 'translate-always':
             return { ok: true, data: await setAlwaysTranslate(message.payload && message.payload.on) };
           case 'translate-input':

@@ -18,3 +18,13 @@ test('google: a hung gtx request times out instead of hanging forever', async ()
   const hangingFetch = () => new Promise(() => {});
   await assert.rejects(() => googleTranslateText('hello world', 'zh-CN', hangingFetch, 60), /超时/);
 });
+
+test('relay transport that never settles still times out (v0.1.38)', async () => {
+  const P = await import('../src/features/translate/providers.js');
+  P.setChatTransport(() => new Promise(() => {})); // 永不 settle：模拟 SW 被杀/响应丢失
+  await assert.rejects(
+    P.callChatModel({ id: 'x', baseURL: 'https://a/v1', apiKey: 'k', model: 'm' }, [{ role: 'user', content: 'hi' }], undefined, 60),
+    /timed out/,
+  );
+  P.setChatTransport(null);
+});
