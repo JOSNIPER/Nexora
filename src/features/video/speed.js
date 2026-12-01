@@ -53,6 +53,15 @@ export function isEditableTarget(target) {
 const state = { rate: 1.0, lastRate: 1.0, keys: { decrease: 'a', toggle: 's', increase: 'd' }, step: 0.1 };
 let osdEl = null;
 
+// 全屏时浏览器只渲染全屏元素的子树：OSD 挂在 documentElement 上会被
+// 整个挡掉（实报：全屏下速度提示不显示）。挂到全屏元素里；全屏的是
+// 裸 <video> 时它没有可渲染的子节点位置，退回根元素（平台限制）。
+function osdHost() {
+  const fs = document.fullscreenElement;
+  if (fs && fs.tagName !== 'VIDEO') return fs;
+  return document.documentElement;
+}
+
 function showOsd(rate) {
   if (typeof document === 'undefined') return;
   try {
@@ -60,8 +69,9 @@ function showOsd(rate) {
       osdEl = document.createElement('div');
       osdEl.setAttribute('data-nexora-osd', '');
       osdEl.style.cssText = 'position:fixed;top:16px;left:16px;z-index:2147483647;background:#1A1A18;color:#FFD23F;padding:6px 14px;border-radius:999px;font:600 14px -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums;pointer-events:none';
-      document.documentElement.appendChild(osdEl);
     }
+    const host = osdHost();
+    if (osdEl.parentNode !== host) host.appendChild(osdEl);
     osdEl.textContent = `${rate.toFixed(1)}×`;
     osdEl.style.display = 'block';
     clearTimeout(showOsd._t);
@@ -127,6 +137,13 @@ export function initVideoSpeed(settings, onRateChange) {
   // 个别播放器在 keypress / keyup 上做快进快退，命中倍速键的这两个阶段也一并吞掉，
   // 只吞不调速（调速只在 keydown 发生一次）。
   const onSwallowOnly = (ev) => { try { if (matched(ev)) swallow(ev); } catch { /* ignore */ } };
+  // 全屏切换时把正显示着的 OSD 迁进/迁出全屏子树，别让它留在外面被挡。
+  document.addEventListener('fullscreenchange', () => {
+    if (osdEl && osdEl.style.display !== 'none') {
+      const host = osdHost();
+      if (osdEl.parentNode !== host) host.appendChild(osdEl);
+    }
+  });
   document.addEventListener('keydown', onKey, true);
   document.addEventListener('keypress', onSwallowOnly, true);
   document.addEventListener('keyup', onSwallowOnly, true);
