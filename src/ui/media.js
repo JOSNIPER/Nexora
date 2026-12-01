@@ -102,8 +102,12 @@ async function refreshMedia() {
     }
     // 可直接下载/播放的排前面，分段沉底——否则 YouTube/B 站一打开就是
     // 满屏分段，真正的视频文件反而找不到。
-    const KIND_RANK = { video: 0, audio: 1, stream: 2, segment: 3 };
-    mediaAll = [...byUrl.values()].sort((a, b) => (KIND_RANK[a.kind] ?? 9) - (KIND_RANK[b.kind] ?? 9));
+    const rankOf = (r) => {
+      let rank = { video: 0, audio: 1, stream: 2, segment: 3 }[r.kind] ?? 9;
+      if ((r.kind === 'video' || r.kind === 'audio') && isSuspiciouslySmall(r)) rank = 2.5;
+      return rank;
+    };
+    mediaAll = [...byUrl.values()].sort((a, b) => rankOf(a) - rankOf(b));
     for (const u of [...mediaSelected]) if (!byUrl.has(u)) mediaSelected.delete(u);
     $('media-count').textContent = String(mediaAll.length);
     const summary = $('media-summary');
@@ -160,7 +164,7 @@ function mediaRow(r) {
   const sub = document.createElement('div');
   sub.className = 'media-sub';
   const segKind = r.kind === 'segment' && r.mime ? (r.mime.startsWith('audio/') ? '音频分段' : '视频分段') : '';
-  sub.textContent = [segKind, r.format || r.ext || '', formatSize(r.size), r.duration ? fmtTime(r.duration) : '', (r.vw && r.vh) ? `${r.vw}x${r.vh}` : '', r.kind === 'segment' ? '分段不能单独播放' : ''].filter(Boolean).join(' · ');
+  sub.textContent = [segKind, r.format || r.ext || '', formatSize(r.size), r.duration ? fmtTime(r.duration) : '', (r.vw && r.vh) ? `${r.vw}x${r.vh}` : '', r.kind === 'segment' ? '分段不能单独播放' : '', isSuspiciouslySmall(r) ? '体积异常小，可能不是完整视频' : ''].filter(Boolean).join(' · ');
   main.append(name, sub);
   const btnPreview = document.createElement('button');
   btnPreview.className = 'mini'; btnPreview.type = 'button';
@@ -176,13 +180,21 @@ function mediaRow(r) {
   btnDl.className = 'mini'; btnDl.type = 'button';
   btnDl.textContent = mediaBusy.get(r.url) || '下载';
   btnDl.disabled = mediaBusy.has(r.url);
-  if (r.kind === 'segment' && segmentWarned.has(r.url)) btnDl.textContent = '仍要下载';
+  if ((r.kind === 'segment' && segmentWarned.has(r.url)) || (isSuspiciouslySmall(r) && tinyWarned.has(r.url))) btnDl.textContent = '仍要下载';
   btnDl.addEventListener('click', () => {
     // 分段不是完整文件：第一次点先讲清，确认了再下，免得用户拿着
     // 一堆播不了的碎片一头雾水（实报）。
     if (r.kind === 'segment' && !segmentWarned.has(r.url)) {
       segmentWarned.add(r.url);
       setStatus('这是分段文件：单独下载下来不能播放。要完整视频，请下「列表」（m3u8）那条合并，或下「视频」整文件；仍要这个分段就再点一次。', true);
+      renderMediaList();
+      return;
+    }
+    // 几百字节的「视频」是占位/预览文件，下完照样播不了（实报 X 的
+    // 749B mp4）：先把话说清，完整版在播放列表里。
+    if (isSuspiciouslySmall(r) && !tinyWarned.has(r.url)) {
+      tinyWarned.add(r.url);
+      setStatus(`这个文件只有 ${formatSize(r.size)}，不可能是完整视频（多半是占位或预览）。完整版请看下面的「列表」（m3u8），点下载选清晰度合并；仍要这个小文件就再点一次。`, true);
       renderMediaList();
       return;
     }
@@ -325,6 +337,13 @@ async function downloadResource(r, variantUrl) {
 }
 
 const segmentWarned = new Set();
+const tinyWarned = new Set();
+
+// 已知体积小于 20KB 的「完整文件」：真视频不可能这么小，多半是占位、
+// 预览或信标文件。体积未知（没拿到 Content-Length）的不冤枉它。
+function isSuspiciouslySmall(r) {
+  return typeof r.size === 'number' && r.size > 0 && r.size < 20480;
+}
 
 // 直链文件先由本页 fetch 校验再落盘：裸 chrome.downloads 不带页面
 // 上下文，CDN 常回 403/登录页 HTML——文件一秒就「下载完成」却根本
@@ -354,7 +373,7 @@ async function downloadDirect(r) {
   const blobUrl = URL.createObjectURL(blob);
   await chrome.downloads.download({ url: blobUrl, filename: name });
   setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
-  setStatus(`开始下载：${name}（${formatSize(blob.size)}）`);
+  setStatus(blob.size < 20480 ? `开始下载：${name}（只有 ${formatSize(blob.size)}，注意：可能不是完整视频）` : `开始下载：${name}（${formatSize(blob.size)}）`, blob.size < 20480);
 }
 
 async function downloadSelected() {
