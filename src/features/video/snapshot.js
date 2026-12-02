@@ -133,6 +133,44 @@ export function isButtonWorthy(video) {
   return w >= 320 && h >= 180;
 }
 
+const biliGuardians = new WeakMap(); // video -> { observer, root }
+
+function ensureBiliGuardian(video, root) {
+  const prev = biliGuardians.get(video);
+  if (prev && prev.root === root) return;
+  if (prev) { try { prev.observer.disconnect(); } catch { /* ignore */ } }
+  let scheduled = false;
+  const check = () => {
+    scheduled = false;
+    if (!video.isConnected) {
+      try { observer.disconnect(); } catch { /* ignore */ }
+      biliGuardians.delete(video);
+      return;
+    }
+    const r = video.closest('.bpx-player-primary-area, .bilibili-player, [class*="bpx-player"]');
+    if (!r) return;
+    const bar = r.querySelector('.bpx-player-control-bottom-right, .bilibili-player-video-control-bottom-right');
+    if (!bar) return;
+    let btn = null;
+    document.querySelectorAll('.nexora-snap-btn').forEach((b) => { if (b._nexoraVideo === video) btn = b; });
+    const q = r.querySelector('.bpx-player-ctrl-quality, [class*="ctrl-quality"]');
+    if (!btn || !bar.contains(btn)) {
+      if (btn) btn.remove();
+      delete video.dataset.nexoraSnap;
+      attachToPlayer(video);
+      return;
+    }
+    if (q && q.parentElement && btn.nextElementSibling !== q) q.parentElement.insertBefore(btn, q);
+  };
+  const observer = new MutationObserver(() => {
+    if (scheduled) return;
+    scheduled = true;
+    setTimeout(check, 30);
+  });
+  observer.observe(root, { childList: true, subtree: true });
+  biliGuardians.set(video, { observer, root });
+}
+
 function attachToPlayer(video) {
   if (!video || video.dataset.nexoraSnap === '1') return;
   if (!isButtonWorthy(video)) return;
@@ -223,6 +261,8 @@ function attachToPlayer(video) {
     const quality = biliRoot.querySelector('.bpx-player-ctrl-quality, [class*="ctrl-quality"]');
     if (quality && quality.parentElement) quality.parentElement.insertBefore(btn, quality);
     else biliBar.insertBefore(btn, biliBar.firstChild);
+    btn.classList.add('bpx-player-ctrl-btn'); // 与原生控件同类，融进条里
+    ensureBiliGuardian(video, biliRoot);
     video.dataset.nexoraSnap = '1';
     return;
   }
@@ -264,6 +304,10 @@ export function initPlayerButtons() {
         if (!v || !v.isConnected || !isButtonWorthy(v)) {
           btn.remove();
           if (v && v.dataset) delete v.dataset.nexoraSnap;
+          if (v && biliGuardians.has(v)) {
+            try { biliGuardians.get(v).observer.disconnect(); } catch { /* ignore */ }
+            biliGuardians.delete(v);
+          }
         }
       });
       // 自愈：标记还在、按钮却不在了（播放器重建控制条时被连带
