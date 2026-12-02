@@ -7,7 +7,14 @@
 (function () {
   'use strict';
 
-  var load = function (path) { return import(chrome.runtime.getURL(path)); };
+  var load = function (path) {
+    return import(chrome.runtime.getURL(path)).catch(function () {
+      // 个别站点（如 YouTube）页面启动瞬间加载扩展模块会被浏览器
+      // 以 WAR 不匹配为由拒掉一次（控制台 Unsafe attempt），主框架
+      // 随后重试通常即成功；别让一次瞬时失败废掉整页功能。
+      return new Promise(function (resolve) { setTimeout(resolve, 600); }).then(function () { return import(chrome.runtime.getURL(path)); });
+    });
+  };
   var send = function (type, payload) { return chrome.runtime.sendMessage({ type: type, payload: payload || {} }); };
   var getSettings = async function () {
     var res = await send('nexora/settings/get');

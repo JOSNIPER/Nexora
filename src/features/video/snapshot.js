@@ -276,6 +276,16 @@ export function initPlayerButtons() {
           if (!alive) delete v.dataset.nexoraSnap;
         }
       });
+      // B 站位置强制：按钮不在清晰度正前方就挪回去（播放器重排
+      // 控制条后外来按钮会被挤位，见上）。
+      liveBtns.forEach((btn) => {
+        const v = btn._nexoraVideo;
+        if (!v || !v.isConnected) return;
+        const root = v.closest('.bpx-player-primary-area, .bilibili-player, [class*="bpx-player"]');
+        if (!root) return;
+        const q = root.querySelector('.bpx-player-ctrl-quality, [class*="ctrl-quality"]');
+        if (q && q.parentElement && btn.nextElementSibling !== q) q.parentElement.insertBefore(btn, q);
+      });
       document.querySelectorAll('video').forEach(attachToPlayer);
     } catch { /* ignore */ }
   };
