@@ -127,7 +127,7 @@ export function isButtonWorthy(video) {
   // loadedmetadata 再扫一遍补上。
   const d = video.duration;
   if (typeof d !== 'number' || !Number.isFinite(d) || d <= 0) return false;
-  if (video.closest('.html5-video-player, .bpx-player-primary-area, .bilibili-player, [class*="bpx-player"]')) return true;
+  if (video.closest('.html5-video-player, .bpx-player-primary-area, .bilibili-player, [class*="bpx-player"], .xgplayer, [class*="xgplayer"]')) return true;
   if (video.muted && video.loop && !video.controls) return false; // 动图/氛围背景
   if (video.controls) return true;
   return w >= 320 && h >= 180;
@@ -145,6 +145,32 @@ function attachToPlayer(video) {
     ytBar.insertBefore(btn, ytBar.firstChild);
     video.dataset.nexoraSnap = '1';
     return;
+  }
+  // xgplayer（抖音等字节系播放器）：嵌进底部控制条本体，和原生按钮
+  // 排在一起（用户要求——通用悬浮会落在右侧操作栏上，又丑又挡手）。
+  // 控制条平时随播放器一起淡入淡出，按钮作为子元素自动跟随。
+  const xgRoot = video.closest('.xgplayer, [class*="xgplayer"]');
+  if (xgRoot) {
+    let xgBar = xgRoot.querySelector('.xgplayer-controls, .xgplayer-control-bar');
+    if (!xgBar) {
+      // 类名被改版/哈希化时的兜底：根内底部、宽度接近播放器全宽、
+      // 含多个子元素的那个条就是控制条。
+      const rr = xgRoot.getBoundingClientRect();
+      xgBar = [...xgRoot.querySelectorAll('div')].find((el) => {
+        if (el.contains(video) || el.children.length < 3) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > rr.width * 0.7 && Math.abs(r.bottom - rr.bottom) < 24 && r.height < 90;
+      }) || null;
+    }
+    if (xgBar) {
+      const btn = makeSnapButton(video, xgRoot);
+      btn.style.cssText = 'background:none;border:none;cursor:pointer;width:40px;height:40px;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0';
+      const fsBtn = xgBar.querySelector('.xgplayer-fullscreen, [class*="fullscreen"], [data-e2e*="fullscreen"]');
+      if (fsBtn && fsBtn.parentElement === xgBar) xgBar.insertBefore(btn, fsBtn);
+      else xgBar.appendChild(btn);
+      video.dataset.nexoraSnap = '1';
+      return;
+    }
   }
   // Bilibili：右下控制组。
   const biliRoot = video.closest('.bpx-player-primary-area, .bilibili-player, [class*="bpx-player"]');

@@ -159,7 +159,7 @@ test('translate: dropped final punctuation is restored (user-reported)', () => {
 test('manifest: floating window with Alt+N toggle, no side panel, version 0.1.25', async () => {
   const { readFile } = await import('node:fs/promises');
   const m = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
-  assert.equal(m.version, '0.1.40');
+  assert.equal(m.version, '0.1.41');
   assert.equal(m.side_panel, undefined);
   assert.ok(!m.permissions.includes('sidePanel'));
   assert.equal(m.action.default_popup, undefined);
@@ -324,4 +324,11 @@ test('persistent tx cache hydrates from storage (v0.1.38)', async () => {
     const tr = await import('../src/features/translate/translate.js');
     assert.ok((await tr.hydrateTxCache()) >= 1, 'hydrated entries counted');
   } finally { delete globalThis.chrome; }
+});
+
+test('snapshot button embeds into xgplayer control bar (v0.1.41)', async () => {
+  const snap = readFileSync(new URL('../src/features/video/snapshot.js', import.meta.url), 'utf8');
+  assert.ok(snap.includes("closest('.xgplayer, [class*=\"xgplayer\"]')"), 'xgplayer root branch present');
+  assert.ok(snap.includes("querySelector('.xgplayer-controls, .xgplayer-control-bar')"), 'embeds into the control bar');
+  assert.ok(snap.includes('[class*=\"bpx-player\"], .xgplayer'), 'xgplayer counts as a known player for the button gate');
 });
