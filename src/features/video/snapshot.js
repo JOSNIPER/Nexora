@@ -173,16 +173,23 @@ function attachToPlayer(video) {
         let fsPos = 'static';
         try { fsPos = getComputedStyle(fsBtn).position; } catch { /* ignore */ }
         if (fsPos === 'absolute' || fsPos === 'fixed') {
-          // 全屏是绝对定位：按钮进同一坐标系（最近的已定位祖先），
-          // 贴着全屏的左边放，尺寸跟它走。
-          let frame = fsBtn.parentElement;
-          while (frame && frame !== xgRoot) {
-            let p = 'static';
-            try { p = getComputedStyle(frame).position; } catch { /* ignore */ }
-            if (p !== 'static') break;
-            frame = frame.parentElement;
+          // 全屏是绝对定位：按钮挂进控制条本体、坐标按条的矩形算，
+          // 贴着全屏的左边放、尺寸跟它走。作为条的子元素，条在全屏
+          // 里自动淡出/隐藏时按钮严格同步，不会独自留着或先消失。
+          // 条本身没定位时才退回最近的已定位祖先作坐标系。
+          let frame = xgBar;
+          let framePos = 'static';
+          try { framePos = getComputedStyle(frame).position; } catch { /* ignore */ }
+          if (framePos === 'static') {
+            frame = fsBtn.parentElement;
+            while (frame && frame !== xgRoot) {
+              let p = 'static';
+              try { p = getComputedStyle(frame).position; } catch { /* ignore */ }
+              if (p !== 'static') break;
+              frame = frame.parentElement;
+            }
+            frame = frame || xgBar;
           }
-          frame = frame || xgRoot;
           const fr = frame.getBoundingClientRect();
           const sr = fsBtn.getBoundingClientRect();
           const w = Math.round(sr.width) || 40;
@@ -211,7 +218,11 @@ function attachToPlayer(video) {
   if (biliBar) {
     const btn = makeSnapButton(video, biliRoot);
     btn.style.cssText = 'background:none;border:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0 6px';
-    biliBar.insertBefore(btn, biliBar.firstChild);
+    // 用户指定：放在清晰度（画质）控件前面。B 站右侧组里清晰度不是
+    // 第一个元素，插组首到不了它前面——直接锚到清晰度元素本身。
+    const quality = biliRoot.querySelector('.bpx-player-ctrl-quality, [class*="ctrl-quality"]');
+    if (quality && quality.parentElement) quality.parentElement.insertBefore(btn, quality);
+    else biliBar.insertBefore(btn, biliBar.firstChild);
     video.dataset.nexoraSnap = '1';
     return;
   }
@@ -253,6 +264,16 @@ export function initPlayerButtons() {
         if (!v || !v.isConnected || !isButtonWorthy(v)) {
           btn.remove();
           if (v && v.dataset) delete v.dataset.nexoraSnap;
+        }
+      });
+      // 自愈：标记还在、按钮却不在了（播放器重建控制条时被连带
+      // 销毁），清掉标记让下面重新挂——否则按钮永久消失。
+      const liveBtns = document.querySelectorAll('.nexora-snap-btn');
+      document.querySelectorAll('video').forEach((v) => {
+        if (v.dataset.nexoraSnap === '1') {
+          let alive = false;
+          liveBtns.forEach((b) => { if (b._nexoraVideo === v) alive = true; });
+          if (!alive) delete v.dataset.nexoraSnap;
         }
       });
       document.querySelectorAll('video').forEach(attachToPlayer);
