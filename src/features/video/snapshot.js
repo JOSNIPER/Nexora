@@ -164,10 +164,43 @@ function attachToPlayer(video) {
     }
     if (xgBar) {
       const btn = makeSnapButton(video, xgRoot);
-      btn.style.cssText = 'background:none;border:none;cursor:pointer;width:40px;height:40px;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0';
+      // 放右侧（用户指定）：以全屏按钮为锚——它必在控制条最右。
+      // 抖音的条是子元素各自定位的布局，把按钮随便塞进条里会落在
+      // 左上角和播放键重叠（实报截图）。两种布局分别处理：
       const fsBtn = xgBar.querySelector('.xgplayer-fullscreen, [class*="fullscreen"], [data-e2e*="fullscreen"]');
-      if (fsBtn && fsBtn.parentElement === xgBar) xgBar.insertBefore(btn, fsBtn);
-      else xgBar.appendChild(btn);
+      let placed = false;
+      if (fsBtn && fsBtn.parentElement) {
+        let fsPos = 'static';
+        try { fsPos = getComputedStyle(fsBtn).position; } catch { /* ignore */ }
+        if (fsPos === 'absolute' || fsPos === 'fixed') {
+          // 全屏是绝对定位：按钮进同一坐标系（最近的已定位祖先），
+          // 贴着全屏的左边放，尺寸跟它走。
+          let frame = fsBtn.parentElement;
+          while (frame && frame !== xgRoot) {
+            let p = 'static';
+            try { p = getComputedStyle(frame).position; } catch { /* ignore */ }
+            if (p !== 'static') break;
+            frame = frame.parentElement;
+          }
+          frame = frame || xgRoot;
+          const fr = frame.getBoundingClientRect();
+          const sr = fsBtn.getBoundingClientRect();
+          const w = Math.round(sr.width) || 40;
+          const h = Math.round(sr.height) || 40;
+          btn.style.cssText = `position:absolute;right:${Math.max(0, Math.round(fr.right - sr.left + 6))}px;top:${Math.max(0, Math.round(sr.top - fr.top))}px;width:${w}px;height:${h}px;background:none;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;z-index:30`;
+          frame.appendChild(btn);
+          placed = true;
+        } else {
+          // 流式布局：作为全屏的左邻兄弟插入，天然在右侧不重叠。
+          btn.style.cssText = 'background:none;border:none;cursor:pointer;width:40px;height:40px;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0';
+          fsBtn.parentElement.insertBefore(btn, fsBtn);
+          placed = true;
+        }
+      }
+      if (!placed) {
+        btn.style.cssText = 'background:none;border:none;cursor:pointer;width:40px;height:40px;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0';
+        xgBar.appendChild(btn);
+      }
       video.dataset.nexoraSnap = '1';
       return;
     }
